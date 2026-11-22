@@ -1,5 +1,5 @@
 // Service Worker: App-Shell offline verfügbar machen. Version erhöhen, wenn Dateien sich ändern.
-const CACHE = 'ccc-4.2.0-r7-4fdc966';
+const CACHE = 'ccc-4.2.0-r7-5bc31ee';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/cc.css',
   'js/app.js', 'js/util.js', 'js/store.js', 'js/core.js', 'js/orb.js', 'js/voice.js', 'js/voice-recorder.js', 'js/engine.js', 'js/ui.js', 'js/blocks.js',
