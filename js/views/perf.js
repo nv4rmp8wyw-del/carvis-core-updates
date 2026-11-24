@@ -1,37 +1,43 @@
 // PC-Center: echte Messwerte vom lokalen Desktop-Agenten (nur lesen). Vorschläge ändern nichts am System.
 import { VERSION } from '../version.js';
 import { esc } from '../util.js';
-import { icon, toast } from '../ui.js';
+import { icon, toast, confirmDialog } from '../ui.js';
 import { actions, store } from '../store.js';
 import { agentClient, agentState } from '../agent-client.js';
+import { t, tn, langInfo } from '../i18n.js';
 
-const S = { p: null, net: null, err: '', busy: '', opt: null, optJob: null, before: null };
+const S = { p: null, net: null, err: '', busy: '', opt: null, optJob: null, before: null, jobs: null, jobsLoaded: false };
+// Änderungsverlauf (v1.3): Abläufe des Agenten inkl. Rückgängig – überlebt dank Journal auch einen Neustart des Agenten
+const loadJobs = async (ctx) => { try { S.jobs = (await agentClient.ultJobs()).jobs || []; } catch { S.jobs = null; } if (ctx) ctx.rerender(); };
+const when = (ms) => (ms ? new Date(ms).toLocaleString(langInfo().speech || undefined) : '–');
 const GB = (b) => (b / 1073741824).toFixed(1);
-const NET_TARGETS = ['1.1.1.1:443', 'github.com:443', 'example.com:443'];
+const NA = () => t('pf.na');
+const stx = (x) => { const k = `au.st.${x}`; const v = t(k); return v === k ? x : v; };
+export const NET_TARGETS = ['1.1.1.1:443', 'github.com:443', 'example.com:443'];
 
 /** Regelbasierte Hinweise aus echten Messwerten. Keine Versprechen, keine Änderungen. */
 export function findings(p, net) {
   const out = [];
   if (p) {
     const used = p.memory ? 1 - p.memory.available / p.memory.total : null;
-    if (p.cpu != null && p.cpu > 85) out.push(['warn', `CPU-Auslastung ${Math.round(p.cpu)} %. Prüfe die Prozessliste auf Programme, die du nicht brauchst.`]);
-    if (used != null && used > 0.85) out.push(['warn', `RAM zu ${Math.round(used * 100)} % belegt. Programme schließen oder mehr RAM erwägen.`]);
+    if (p.cpu != null && p.cpu > 85) out.push(['warn', t('pf.f.cpu', { n: Math.round(p.cpu) })]);
+    if (used != null && used > 0.85) out.push(['warn', t('pf.f.ram', { n: Math.round(used * 100) })]);
     for (const d of p.disks || []) {
       const free = d.free / d.total;
-      if (free < 0.1) out.push(['warn', `Laufwerk ${d.path}: nur ${(free * 100).toFixed(0)} % frei (${GB(d.free)} GB). Windows und Programme werden bei wenig Platz spürbar langsamer.`]);
+      if (free < 0.1) out.push(['warn', t('pf.f.disk', { d: d.path, n: (free * 100).toFixed(0), gb: GB(d.free) })]);
     }
-    if ((p.autostart || []).length > 10) out.push(['info', `${p.autostart.length} Autostart-Einträge. Nicht benötigte kannst du unten mit Vorschau und Rückgängig-Funktion deaktivieren.`]);
-    if (p.power && /spar|saver/i.test(p.power)) out.push(['info', `Energieprofil „${p.power}“ begrenzt die Leistung. Für volle Leistung „Ausbalanciert“ oder „Höchstleistung“ wählen (Windows-Einstellungen).`]);
-    for (const t of p.temps || []) if (t.c > 85) out.push(['warn', `Sensor ${t.name}: ${t.c} °C. Lüfter und Staub prüfen.`]);
+    if ((p.autostart || []).length > 10) out.push(['info', t('pf.f.autostart', { n: p.autostart.length })]);
+    if (p.power && /spar|saver/i.test(p.power)) out.push(['info', t('pf.f.power', { p: p.power })]);
+    for (const x of p.temps || []) if (x.c > 85) out.push(['warn', t('pf.f.temp', { s: x.name, c: x.c })]);
     if (p.gpu?.tempC > 85) out.push(['warn', `GPU ${p.gpu.tempC} °C.`]);
-    if (p.wifi && p.wifi.signalPct < 40) out.push(['warn', `WLAN-Signal schwach (${p.wifi.signalPct} %). Näher an den Router oder 5-GHz-Band nutzen.`]);
+    if (p.wifi && p.wifi.signalPct < 40) out.push(['warn', t('pf.f.wifi', { n: p.wifi.signalPct })]);
   }
   for (const r of net || []) {
-    if (r.loss >= 25) out.push(['warn', `${r.host}: ${r.loss} % fehlgeschlagene Verbindungsversuche. Instabile Verbindung (WLAN, Router, Anbieter).`]);
-    if (r.dnsMs > 200) out.push(['info', `${r.host}: DNS-Auflösung dauert ${r.dnsMs} ms. Ein anderer DNS-Server könnte helfen (Änderung in dieser Version nicht automatisiert).`]);
-    if (r.jitterMs > 50) out.push(['info', `${r.host}: stark schwankende Antwortzeit (±${r.jitterMs} ms).`]);
+    if (r.loss >= 25) out.push(['warn', t('pf.f.loss', { h: r.host, n: r.loss })]);
+    if (r.dnsMs > 200) out.push(['info', t('pf.f.dns', { h: r.host, n: r.dnsMs })]);
+    if (r.jitterMs > 50) out.push(['info', t('pf.f.jitter', { h: r.host, n: r.jitterMs })]);
   }
-  if (!out.length && (p || net)) out.push(['ok', 'Keine Auffälligkeiten in den gemessenen Werten.']);
+  if (!out.length && (p || net)) out.push(['ok', t('pf.f.ok')]);
   return out;
 }
 
@@ -39,35 +45,35 @@ function tile(label, value, note = '') { return `<div class="tile"><span class="
 
 // ---------- Optimierungsprofile (4.0): jede Maßnahme mit Zustand, Wirkung, Nachteilen, Rechten, Rückweg; abwählbar ----------
 // Nur Maßnahmen, die der Agent wirklich kann (power_plan, temp_quarantine, autostart_disable). Keine erfundenen FPS-Gewinne.
+function measure(id, step) {
+  const g = (f) => t(`pf.m.${id}.${f}`);
+  return { step, get title() { return g('title'); }, get target() { return g('target'); }, get effect() { return g('effect'); }, get risk() { return g('risk'); }, get rights() { return g('rights'); }, get restart() { return g('restart'); }, get undo() { return g('undo'); } };
+}
 export const MEASURES = {
-  power_high: { title: 'Energieprofil „Höchstleistung“', step: { op: 'power_plan', plan: 'high' }, target: 'Höchstleistung',
-    effect: 'CPU taktet schneller hoch; kann Ruckler in Spielen und Ladezeiten verringern. Wirkung messbar, nicht garantiert.',
-    risk: 'Mehr Stromverbrauch, wärmer, Laptop-Akku hält kürzer.', rights: 'keine Administratorrechte', restart: 'nein', undo: 'ja, auf das vorherige Profil' },
-  power_balanced: { title: 'Energieprofil „Ausbalanciert“', step: { op: 'power_plan', plan: 'balanced' }, target: 'Ausbalanciert',
-    effect: 'Windows-Standard: gute Leistung bei moderatem Verbrauch.', risk: 'Etwas langsameres Hochtakten als „Höchstleistung“.', rights: 'keine Administratorrechte', restart: 'nein', undo: 'ja, auf das vorherige Profil' },
-  temp: { title: 'Alte Temp-Dateien (> 7 Tage) in Quarantäne', step: { op: 'temp_quarantine', days: 7 }, target: 'aufgeräumt',
-    effect: 'Gibt Speicherplatz frei. Auf die Leistung meist ohne messbare Wirkung.', risk: 'Gering: nichts wird gelöscht, Dateien liegen in einer Quarantäne.', rights: 'nur eigener Benutzer', restart: 'nein', undo: 'ja, Dateien werden zurückgelegt' },
+  power_high: measure('power_high', { op: 'power_plan', plan: 'high' }),
+  power_balanced: measure('power_balanced', { op: 'power_plan', plan: 'balanced' }),
+  temp: measure('temp', { op: 'temp_quarantine', days: 7 }),
 };
 export const OPT_PROFILES = [
-  { id: 'balanced', label: 'Ausgeglichen', items: ['power_balanced', 'temp'], note: 'Alltag, leise, sparsam' },
-  { id: 'performance', label: 'Leistung', items: ['power_high', 'temp'], note: 'Arbeiten mit viel Rechenlast' },
-  { id: 'gaming', label: 'Gaming', items: ['power_high'], note: 'Spiele; Autostart-Programme einzeln wählbar' },
-  { id: 'custom', label: 'Benutzerdefiniert', items: [], note: 'Maßnahmen selbst zusammenstellen' },
+  { id: 'balanced', get label() { return t('pf.pr.balanced'); }, items: ['power_balanced', 'temp'], get note() { return t('pf.pr.balancedN'); } },
+  { id: 'performance', get label() { return t('pf.pr.performance'); }, items: ['power_high', 'temp'], get note() { return t('pf.pr.performanceN'); } },
+  { id: 'gaming', get label() { return t('pf.pr.gaming'); }, items: ['power_high'], get note() { return t('pf.pr.gamingN'); } },
+  { id: 'custom', get label() { return t('pf.pr.custom'); }, items: [], get note() { return t('pf.pr.customN'); } },
 ];
-const currentOf = (key, p) => (key.startsWith('power') ? (p?.power || 'erst messen') : key === 'temp' ? 'nicht geprüft (Vorschau zählt die Dateien)' : '–');
+const currentOf = (key, p) => (key.startsWith('power') ? (p?.power || t('pf.measureFirst')) : key === 'temp' ? t('pf.tempUnchecked') : '–');
 
 function profilePanel(st) {
   const pr = S.profile;
   if (!pr) return '';
   const all = [...Object.keys(MEASURES), ...((S.p?.autostart || []).slice(0, 12).map((n) => `auto:${n}`))];
-  const meta = (k) => (k.startsWith('auto:') ? { title: `Autostart aus: ${k.slice(5)}`, target: 'nicht mehr automatisch starten', effect: 'Schnellerer Windows-Start, weniger Hintergrundlast.', risk: 'Das Programm startet nicht mehr von selbst.', rights: 'nur eigener Benutzer (HKCU)', restart: 'wirkt ab nächster Anmeldung', undo: 'ja' } : MEASURES[k]);
-  return `<section class="card glass" data-opt-profile="${pr.id}"><header class="card-head"><h2>${icon('bolt')} Profil: ${esc(OPT_PROFILES.find((x) => x.id === pr.id).label)}</h2><button class="btn btn-sm btn-ghost" data-act="profile-close">Schließen</button></header>
-    <p class="muted small">Haken entfernen, um eine Maßnahme auszulassen. Es wird erst nach der Vorschau und deiner Bestätigung etwas geändert.</p>
-    <div class="tbl-wrap"><table class="tbl"><thead><tr><th></th><th>Maßnahme</th><th>Aktuell</th><th>Empfohlen</th><th>Wirkung</th><th>Nachteile</th><th>Rechte</th><th>Neustart</th><th>Rückgängig</th></tr></thead><tbody>
-      ${all.map((k) => { const m = meta(k); return `<tr data-measure="${esc(k)}"><td><input type="checkbox" data-measure-check="${esc(k)}" ${pr.items.includes(k) ? 'checked' : ''} aria-label="${esc(m.title)} auswählen"></td><td><b>${esc(m.title)}</b></td><td>${esc(currentOf(k, S.p))}</td><td>${esc(m.target)}</td><td class="small">${esc(m.effect)}</td><td class="small">${esc(m.risk)}</td><td class="small">${esc(m.rights)}</td><td class="small">${esc(m.restart)}</td><td class="small">${esc(m.undo)}</td></tr>`; }).join('')}
+  const meta = (k) => (k.startsWith('auto:') ? { title: t('pf.m.auto.title', { n: k.slice(5) }), target: t('pf.m.auto.target'), effect: t('pf.m.auto.effect'), risk: t('pf.m.auto.risk'), rights: t('pf.m.auto.rights'), restart: t('pf.m.auto.restart'), undo: t('pf.m.auto.undo') } : MEASURES[k]);
+  return `<section class="card glass" data-opt-profile="${pr.id}" data-sec="${pr.id}"><header class="card-head"><h2>${icon('bolt')} ${esc(t('pf.profile', { n: OPT_PROFILES.find((x) => x.id === pr.id).label }))}</h2><button class="btn btn-sm btn-ghost" data-act="profile-close">${esc(t('common.close'))}</button></header>
+    <p class="muted small">${esc(t('pf.uncheckHint'))}</p>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th></th>${['measure', 'current', 'recommended', 'effect', 'risk', 'rights', 'restart', 'undo'].map((k) => `<th>${esc(t(`pf.col.${k}`))}</th>`).join('')}</tr></thead><tbody>
+      ${all.map((k) => { const m = meta(k); return `<tr data-measure="${esc(k)}"><td><input type="checkbox" data-measure-check="${esc(k)}" ${pr.items.includes(k) ? 'checked' : ''} aria-label="${esc(t('pf.select', { n: m.title }))}"></td><td><b>${esc(m.title)}</b></td><td>${esc(currentOf(k, S.p))}</td><td>${esc(m.target)}</td><td class="small">${esc(m.effect)}</td><td class="small">${esc(m.risk)}</td><td class="small">${esc(m.rights)}</td><td class="small">${esc(m.restart)}</td><td class="small">${esc(m.undo)}</td></tr>`; }).join('')}
     </tbody></table></div>
-    ${pr.items.filter((k) => k.startsWith('power')).length > 1 ? '<div class="notice notice-warn">Bitte nur ein Energieprofil wählen.</div>' : ''}
-    <div class="row-actions" style="margin-top:12px"><button class="btn btn-primary" data-act="profile-prepare" ${!agentClient.connected || S.busy || !pr.items.length || pr.items.filter((k) => k.startsWith('power')).length > 1 ? 'disabled' : ''}>${pr.items.length} Maßnahme${pr.items.length === 1 ? '' : 'n'} vorbereiten (Vorschau)</button></div>
+    ${pr.items.filter((k) => k.startsWith('power')).length > 1 ? `<div class="notice notice-warn">${esc(t('pf.onePower'))}</div>` : ''}
+    <div class="row-actions" style="margin-top:12px"><button class="btn btn-primary" data-act="profile-prepare" ${!agentClient.connected || S.busy || !pr.items.length || pr.items.filter((k) => k.startsWith('power')).length > 1 ? 'disabled' : ''}>${esc(tn('pf.prepare', pr.items.length))}</button></div>
   </section>`;
 }
 
@@ -83,61 +89,73 @@ export default {
       ctx.rerender();
     }
   },
-  title: 'Optimierung',
+  get title() { return t('nav.analysis'); },
   icon: 'dashboard',
-  render(st) {
+  render(st, ctx) {
+    // Aufruf aus dem Gaming-Center (#/perf/gaming): Gaming-Profil vorauswählen – ändert noch nichts (Vorschau + Freigabe folgen)
+    if (ctx?.sub === 'gaming' && !S.profile && agentClient.connected) { const x = OPT_PROFILES.find((q) => q.id === 'gaming'); S.profile = { id: x.id, items: [...x.items] }; }
     const p = S.p;
     const base = st.settings.netBaseline;
-    const netTable = (rows) => `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ziel</th><th>DNS</th><th>Antwort (Median)</th><th>Schwankung</th><th>Verlust</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(r.host)}</td><td>${r.dnsMs ?? '–'} ms</td><td>${r.medianMs ?? '–'} ms</td><td>${r.jitterMs ?? '–'} ms</td><td>${r.loss} %</td></tr>`).join('')}</tbody></table></div>`;
+    const netTable = (rows) => `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>${esc(t('pf.n.target'))}</th><th>DNS</th><th>${esc(t('pf.n.median'))}</th><th>${esc(t('pf.n.jitter'))}</th><th>${esc(t('pf.n.loss'))}</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(r.host)}</td><td>${r.dnsMs ?? '–'} ms</td><td>${r.medianMs ?? '–'} ms</td><td>${r.jitterMs ?? '–'} ms</td><td>${r.loss} %</td></tr>`).join('')}</tbody></table></div>`;
     const fl = findings(p, S.net);
-    return `<div class="page"><header class="page-head"><div><h1>Optimierung</h1>
-      <p class="muted">Echte Messwerte vom lokalen Desktop-Agenten. Messen ändert nichts. Optimierungen laufen nur nach Vorschau und deiner Bestätigung und lassen sich rückgängig machen.</p></div>
-      <button class="btn btn-primary" data-act="perf-run" ${!agentClient.connected || S.busy ? 'disabled' : ''}>${S.busy === 'perf' ? 'Messe …' : 'Jetzt messen'}</button></header>
-      ${agentClient.connected ? '' : `<div class="notice notice-warn">Kein Desktop-Agent verbunden. In der Windows-App startet er automatisch; im Browser ist er nur lokal nutzbar. Ohne Agent gibt es hier keine Messwerte (der Browser darf sie nicht lesen).</div>`}
+    if (agentClient.connected && !S.jobsLoaded) { S.jobsLoaded = true; loadJobs(ctx); }
+    const hist = (S.jobs || []).slice().reverse();
+    return `<div class="page"><header class="page-head"><div><h1>${esc(t('pf.title'))}</h1>
+      <p class="muted">${esc(t('pf.intro'))}</p></div>
+      <button class="btn btn-primary" data-act="perf-run" ${!agentClient.connected || S.busy ? 'disabled' : ''}>${esc(S.busy === 'perf' ? t('pf.measuring') : t('pf.measure'))}</button></header>
+      ${agentClient.connected ? '' : `<div class="notice notice-warn">${esc(t('pf.noAgent'))}</div>`}
       <section class="card glass opt-hero" data-opt-hero>
-        <div><h2>Optimierungsprofil wählen</h2><p class="muted small">Ein Klick zeigt die Maßnahmen mit Zustand, Wirkung, Nachteilen und Rückweg. Abwählen ist möglich; geändert wird erst nach Vorschau und Bestätigung. Nichts wird gelöscht.</p></div>
+        <div><h2>${esc(t('pf.pickProfile'))}</h2><p class="muted small">${esc(t('pf.pickHint'))}</p></div>
         <div class="opt-hero-actions">${OPT_PROFILES.map((x) => `<button class="btn ${S.profile?.id === x.id ? 'btn-primary' : ''}" data-act="profile-pick" data-id="${x.id}" title="${esc(x.note)}" ${!agentClient.connected || S.busy ? 'disabled' : ''}>${esc(x.label)}</button>`).join('')}</div>
       </section>
       ${profilePanel(st)}
       ${S.err ? `<div class="notice notice-warn" data-perf-error>${esc(S.err)}</div>` : ''}
       <div class="grid">
-        <section class="card glass span-2"><header class="card-head"><h2>${icon('core')} System</h2>${p ? `<span class="tag">${esc(p.platform)}</span>` : ''}</header>
+        <section class="card glass span-2" data-sec="system"><header class="card-head"><h2>${icon('core')} ${esc(t('pf.system'))}</h2>${p ? `<span class="tag">${esc(p.platform)}</span>` : ''}</header>
           ${p ? `<div class="chips" style="gap:12px;flex-wrap:wrap" data-perf-tiles>
-            ${tile('CPU', p.cpu != null ? Math.round(p.cpu) + ' %' : 'n/v', `${p.cores} Kerne`)}
-            ${tile('RAM', p.memory ? Math.round((1 - p.memory.available / p.memory.total) * 100) + ' %' : 'n/v', p.memory ? `${GB(p.memory.total - p.memory.available)} von ${GB(p.memory.total)} GB` : '')}
-            ${tile('GPU', p.gpu ? (p.gpu.util != null ? p.gpu.util + ' %' : esc(p.gpu.name)) : 'n/v', p.gpu ? esc(p.gpu.name) : 'keine NVIDIA-GPU erkannt')}
-            ${tile('Energieprofil', p.power ? esc(p.power) : 'n/v', '')}
-            ${tile('Temperatur', p.temps?.length ? Math.max(...p.temps.map((t) => t.c)) + ' °C' : 'n/v', p.temps?.length ? 'höchster Sensor' : 'keine Sensoren lesbar')}</div>` : '<p class="empty">Noch nicht gemessen.</p>'}
-          <p class="muted small">„n/v“ = nicht verfügbar auf diesem System. Dann zeige ich keinen erfundenen Wert.</p></section>
-        <section class="card glass"><header class="card-head"><h2>${icon('dashboard')} Speicherplatz</h2></header>
-          ${p ? `<ul class="status-list">${(p.disks || []).map((d) => `<li><span class="led led-${d.free / d.total < 0.1 ? 'danger' : 'ok'}"></span><span class="k">${esc(d.path)}</span><span class="v">${GB(d.free)} von ${GB(d.total)} GB frei</span></li>`).join('')}</ul>` : '<p class="empty">–</p>'}</section>
-        <section class="card glass"><header class="card-head"><h2>${icon('bolt')} Größte Prozesse (RAM)</h2></header>
-          ${p ? `<ul class="status-list">${(p.processes || []).map((x) => `<li><span class="led led-idle"></span><span class="k">${esc(x.name)}</span><span class="v">${(x.bytes / 1048576).toFixed(0)} MB</span></li>`).join('') || '<li class="muted">nicht lesbar</li>'}</ul>` : '<p class="empty">–</p>'}</section>
-        <section class="card glass"><header class="card-head"><h2>${icon('plug')} Autostart</h2></header>
-          ${p ? `<p class="small">${(p.autostart || []).length} Einträge</p><p class="muted small">${esc((p.autostart || []).slice(0, 25).join(', ') || 'keine gefunden')}</p>` : '<p class="empty">–</p>'}</section>
-        <section class="card glass span-2"><header class="card-head"><h2>${icon('plug')} Netzwerk</h2><button class="btn" data-act="net-run" ${!agentClient.connected || S.busy ? 'disabled' : ''}>${S.busy === 'net' ? 'Teste …' : 'Netzwerk testen'}</button></header>
-          ${p?.wifi ? `<p class="small">WLAN: Signal ${p.wifi.signalPct} %${p.wifi.ssid ? ' · ' + esc(p.wifi.ssid) : ''}</p>` : ''}
-          ${p?.adapters?.length ? `<p class="muted small">Adapter: ${esc(p.adapters.join(', '))}</p>` : ''}
-          ${S.net ? netTable(S.net) : '<p class="empty">Noch nicht getestet.</p>'}
-          ${base ? `<h3 class="small">Vergleich mit gespeicherter Messung (${new Date(base.ts).toLocaleString('de-DE')})</h3>${netTable(base.rows)}${S.net ? `<p class="small" data-net-compare>${S.net.map((r) => { const b = base.rows.find((x) => x.host === r.host); if (!b || r.medianMs == null || b.medianMs == null) return ''; const d = r.medianMs - b.medianMs; return `${esc(r.host)}: ${d > 0 ? '+' : ''}${d.toFixed(1)} ms`; }).filter(Boolean).join(' · ')}</p>` : ''}` : ''}
-          <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" data-act="net-save" ${S.net ? '' : 'disabled'}>Diese Messung als Vergleich speichern</button></div>
-          <p class="muted small">Gemessen wird die TCP-Verbindungszeit (8 Versuche) und die DNS-Auflösung. Das ist kein echter Ping und kein Speedtest. Download-/Upload-Messung ist nicht implementiert.</p></section>
-        <section class="card glass span-2" data-opt-card><header class="card-head"><h2>${icon('bolt')} Einzelne Maßnahmen</h2></header>
-          <p class="muted small">Jede Aktion zeigt zuerst eine Vorschau. Nichts wird gelöscht: Temp-Dateien kommen in eine Quarantäne und können zurückgelegt werden. Sicherheitsfunktionen und die Registry (außer dem Autostart-Schalter des Task-Managers) bleiben unangetastet. Ein Leistungsgewinn wird nicht versprochen; unten siehst du nur die Messwerte vor und nach der Änderung.</p>
+            ${tile('CPU', p.cpu != null ? Math.round(p.cpu) + ' %' : NA(), t('pf.cores', { n: p.cores }))}
+            ${tile('RAM', p.memory ? Math.round((1 - p.memory.available / p.memory.total) * 100) + ' %' : NA(), p.memory ? t('pf.ofGB', { a: GB(p.memory.total - p.memory.available), b: GB(p.memory.total) }) : '')}
+            ${tile('GPU', p.gpu ? (p.gpu.util != null ? p.gpu.util + ' %' : esc(p.gpu.name)) : NA(), p.gpu ? esc(p.gpu.name) : esc(t('mo.noNvidia')))}
+            ${tile(t('pf.power'), p.power ? esc(p.power) : NA(), '')}
+            ${tile(t('pf.temp'), p.temps?.length ? Math.max(...p.temps.map((x) => x.c)) + ' °C' : NA(), esc(p.temps?.length ? t('pf.hottest') : t('pf.noSensors')))}</div>` : `<p class="empty">${esc(t('pf.notMeasured'))}</p>`}
+          <p class="muted small">${esc(t('pf.naHint', { na: NA() }))}</p></section>
+        <section class="card glass" data-sec="disk"><header class="card-head"><h2>${icon('dashboard')} ${esc(t('mo.disk'))}</h2></header>
+          ${p ? `<ul class="status-list">${(p.disks || []).map((d) => `<li><span class="led led-${d.free / d.total < 0.1 ? 'danger' : 'ok'}"></span><span class="k">${esc(d.path)}</span><span class="v">${esc(t('pf.diskFree', { a: GB(d.free), b: GB(d.total) }))}</span></li>`).join('')}</ul>` : '<p class="empty">–</p>'}</section>
+        <section class="card glass" data-sec="procs"><header class="card-head"><h2>${icon('bolt')} ${esc(t('pf.procs'))}</h2></header>
+          ${p ? `<ul class="status-list">${(p.processes || []).map((x) => `<li><span class="led led-idle"></span><span class="k">${esc(x.name)}</span><span class="v">${(x.bytes / 1048576).toFixed(0)} MB</span></li>`).join('') || `<li class="muted">${esc(t('pf.unreadable'))}</li>`}</ul>` : '<p class="empty">–</p>'}</section>
+        <section class="card glass" data-sec="autostart"><header class="card-head"><h2>${icon('plug')} Autostart</h2></header>
+          ${p ? `<p class="small">${esc(t('pf.entries', { n: (p.autostart || []).length }))}</p><p class="muted small">${esc((p.autostart || []).slice(0, 25).join(', ') || t('pf.noneFound'))}</p>` : '<p class="empty">–</p>'}</section>
+        <section class="card glass span-2" data-sec="net"><header class="card-head"><h2>${icon('plug')} ${esc(t('pf.network'))}</h2><button class="btn" data-act="net-run" ${!agentClient.connected || S.busy ? 'disabled' : ''}>${esc(S.busy === 'net' ? t('mo.testing') : t('pf.netTest'))}</button></header>
+          ${p?.wifi ? `<p class="small">${esc(t('pf.wifi', { n: p.wifi.signalPct }))}${p.wifi.ssid ? ' · ' + esc(p.wifi.ssid) : ''}</p>` : ''}
+          ${p?.adapters?.length ? `<p class="muted small">${esc(t('pf.adapters', { a: p.adapters.join(', ') }))}</p>` : ''}
+          ${S.net ? netTable(S.net) : `<p class="empty">${esc(t('pf.notTested'))}</p>`}
+          ${base ? `<h3 class="small">${esc(t('pf.compare', { d: new Date(base.ts).toLocaleString(langInfo().speech) }))}</h3>${netTable(base.rows)}${S.net ? `<p class="small" data-net-compare>${S.net.map((r) => { const b = base.rows.find((x) => x.host === r.host); if (!b || r.medianMs == null || b.medianMs == null) return ''; const d = r.medianMs - b.medianMs; return `${esc(r.host)}: ${d > 0 ? '+' : ''}${d.toFixed(1)} ms`; }).filter(Boolean).join(' · ')}</p>` : ''}` : ''}
+          <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" data-act="net-save" ${S.net ? '' : 'disabled'}>${esc(t('pf.saveBase'))}</button></div>
+          <p class="muted small">${esc(t('pf.netHint'))}</p></section>
+        <section class="card glass span-2" data-opt-card data-sec="opt"><header class="card-head"><h2>${icon('bolt')} ${esc(t('pf.single'))}</h2></header>
+          <p class="muted small">${esc(t('pf.singleHint'))}</p>
           <div class="chips" style="gap:8px;flex-wrap:wrap">
-            <button class="btn" data-act="opt-temp" ${!agentClient.connected || S.busy ? 'disabled' : ''}>Temp-Dateien (&gt; 7 Tage) in Quarantäne</button>
-                        <button class="btn" data-act="opt-balanced" ${!agentClient.connected || S.busy ? 'disabled' : ''}>Energieprofil: Ausbalanciert</button>
+            <button class="btn" data-act="opt-temp" ${!agentClient.connected || S.busy ? 'disabled' : ''}>${esc(t('pf.m.temp.title'))}</button>
+                        <button class="btn" data-act="opt-balanced" ${!agentClient.connected || S.busy ? 'disabled' : ''}>${esc(t('pf.m.power_balanced.title'))}</button>
           </div>
-          ${(p?.autostart || []).length ? `<p class="small" style="margin-top:10px">Autostart deaktivieren (nur Einträge des aktuellen Benutzers):</p><div class="chips" style="gap:6px;flex-wrap:wrap">${p.autostart.slice(0, 25).map((n) => `<button class="btn btn-sm" data-act="opt-auto" data-name="${esc(n)}" ${!agentClient.connected || S.busy ? 'disabled' : ''}>${esc(n)}</button>`).join('')}</div>` : ''}
-          ${S.opt ? `<div class="notice" data-opt-preview><b>Vorschau – noch nichts geändert:</b><ul>${S.opt.preview.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
-            <button class="btn btn-primary" data-act="opt-go">Bestätigen und ausführen</button> <button class="btn" data-act="opt-cancel">Abbrechen</button></div>` : ''}
-          ${S.optJob ? `<div class="notice" data-opt-result><b>Ergebnis (${esc(S.optJob.status)}):</b><ul>${S.optJob.steps.map((x) => `<li>${esc(x.preview)} → ${esc(x.status)}${x.result ? ': ' + esc(x.result) : ''}${x.error ? ' – ' + esc(x.error) : ''}</li>`).join('')}</ul>
-            ${S.before ? `<p class="small muted">Messung vorher (Momentaufnahme): CPU ${S.before.cpu != null ? Math.round(S.before.cpu) + ' %' : 'n/v'}, RAM ${S.before.memory ? Math.round((1 - S.before.memory.available / S.before.memory.total) * 100) + ' %' : 'n/v'}, Energieprofil ${esc(S.before.power || 'n/v')}. Messe jetzt erneut zum Vergleich; Schwankungen sind normal.</p>` : ''}
-            <button class="btn" data-act="opt-undo" ${S.optJob.undone ? 'disabled' : ''}>${S.optJob.undone ? 'Rückgängig gemacht' : 'Rückgängig machen'}</button></div>` : ''}
+          ${(p?.autostart || []).length ? `<p class="small" style="margin-top:10px">${esc(t('pf.autoOff'))}</p><div class="chips" style="gap:6px;flex-wrap:wrap">${p.autostart.slice(0, 25).map((n) => `<button class="btn btn-sm" data-act="opt-auto" data-name="${esc(n)}" ${!agentClient.connected || S.busy ? 'disabled' : ''}>${esc(n)}</button>`).join('')}</div>` : ''}
+          ${S.opt ? `<div class="notice" data-opt-preview><b>${esc(t('pf.preview'))}</b><ul>${S.opt.preview.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+            <button class="btn btn-primary" data-act="opt-go">${esc(t('pf.go'))}</button> <button class="btn" data-act="opt-cancel">${esc(t('common.cancel'))}</button></div>` : ''}
+          ${S.optJob ? `<div class="notice" data-opt-result><b>${esc(t('pf.result', { s: stx(S.optJob.status) }))}</b><ul>${S.optJob.steps.map((x) => `<li>${esc(x.preview)} → ${esc(stx(x.status))}${x.result ? ': ' + esc(x.result) : ''}${x.error ? ' – ' + esc(x.error) : ''}</li>`).join('')}</ul>
+            ${S.before ? `<p class="small muted">${esc(t('pf.before', { cpu: S.before.cpu != null ? Math.round(S.before.cpu) + ' %' : NA(), ram: S.before.memory ? Math.round((1 - S.before.memory.available / S.before.memory.total) * 100) + ' %' : NA(), p: S.before.power || NA() }))}</p>` : ''}
+            <button class="btn" data-act="opt-undo" ${S.optJob.undone ? 'disabled' : ''}>${esc(S.optJob.undone ? t('pf.undone') : t('pf.undo'))}</button></div>` : ''}
         </section>
-        <section class="card glass span-2"><header class="card-head"><h2>${icon('task')} Erkenntnisse &amp; Vorschläge</h2></header>
-          ${fl.length ? `<ul class="status-list" data-findings>${fl.map(([t, x]) => `<li><span class="led led-${t === 'warn' ? 'warn' : t === 'ok' ? 'ok' : 'idle'}"></span><span class="k" style="white-space:normal">${esc(x)}</span></li>`).join('')}</ul>` : '<p class="empty">Erst messen.</p>'}
-          <p class="muted small">Nicht implementiert: DNS ändern, Netzwerk-Tuning, Dienste abschalten. Das wird nicht vorgetäuscht.</p></section>
+        <section class="card glass span-2" data-sec="history" data-hist><header class="card-head"><h2>${icon('history')} ${esc(t('pf.hist.title'))}</h2>
+            <button class="btn btn-sm btn-ghost" data-act="hist-load" ${!agentClient.connected ? 'disabled' : ''}>${esc(t('pf.hist.reload'))}</button></header>
+          <p class="muted small">${esc(t('pf.hist.hint'))}</p>
+          ${!agentClient.connected ? `<p class="empty">${esc(t('mr.tip.agent'))}</p>` : hist.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>${esc(t('pf.hist.when'))}</th><th>${esc(t('pf.hist.what'))}</th><th>${esc(t('pf.hist.status'))}</th><th></th></tr></thead><tbody>
+            ${hist.map((j) => `<tr data-job="${esc(j.id)}"><td class="small">${esc(when(j.finished || j.created))}</td><td>${esc(j.title)}${j.restored ? ` <span class="tag">${esc(t('pf.hist.restored'))}</span>` : ''}</td><td class="small">${esc(j.undone ? t('pf.undone') : stx(j.status))}</td>
+              <td>${j.undoable ? `<button class="btn btn-sm" data-act="hist-undo" data-id="${esc(j.id)}">${esc(t('pf.undo'))}</button>` : `<span class="muted small">${esc(j.undone ? '' : t('pf.hist.noUndo'))}</span>`}</td></tr>`).join('')}
+          </tbody></table></div>` : `<p class="empty">${esc(t('pf.hist.empty'))}</p>`}
+        </section>
+        <section class="card glass span-2" data-sec="findings"><header class="card-head"><h2>${icon('task')} ${esc(t('pf.findings'))}</h2></header>
+          ${fl.length ? `<ul class="status-list" data-findings>${fl.map(([t, x]) => `<li><span class="led led-${t === 'warn' ? 'warn' : t === 'ok' ? 'ok' : 'idle'}"></span><span class="k" style="white-space:normal">${esc(x)}</span></li>`).join('')}</ul>` : `<p class="empty">${esc(t('pf.measureFirstCap'))}</p>`}
+          <p class="muted small">${esc(t('pf.notImpl'))}</p></section>
       </div></div>`;
   },
   async onAct(act, el, ctx) {
@@ -172,8 +190,18 @@ export default {
           await new Promise((r) => setTimeout(r, 500));
         }
       }
-      if (act === 'opt-undo' && S.optJob) { await agentClient.ultUndo(S.optJob.planId); S.optJob = { ...S.optJob, undone: true }; toast('Rückgängig gemacht.', 'info'); }
-      if (act === 'net-save' && S.net) { actions.setSettings({ netBaseline: { ts: Date.now(), rows: S.net } }); toast('Messung gespeichert.', 'info'); }
+      if (act === 'opt-undo' && S.optJob) { await agentClient.ultUndo(S.optJob.planId); S.optJob = { ...S.optJob, undone: true }; toast(t('pf.undoneToast'), 'info'); await loadJobs(); }
+      if (act === 'hist-load') await loadJobs();
+      if (act === 'hist-undo') {
+        const j = (S.jobs || []).find((x) => x.id === el.dataset.id);
+        if (j && await confirmDialog(t('pf.hist.confirm', { n: j.title, d: when(j.finished || j.created) }), { ok: t('pf.undo'), danger: false })) {
+          const r = await agentClient.ultUndo(j.id);
+          toast(r.undone?.length ? r.undone.join('\n') : t('au.nothingUndo'), 'info', 6000);
+          if (S.optJob?.planId === j.id) S.optJob = { ...S.optJob, undone: true };
+          await loadJobs();
+        }
+      }
+      if (act === 'net-save' && S.net) { actions.setSettings({ netBaseline: { ts: Date.now(), rows: S.net } }); toast(t('pf.saved'), 'info'); }
     } catch (e) { S.err = e.message; }
     S.busy = ''; ctx.rerender();
   },

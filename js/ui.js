@@ -213,7 +213,7 @@ export function renderMessage(m, { compact = false } = {}) {
     <div class="msg-head"><span class="avatar" aria-hidden="true"></span><b>CARVIS</b><span class="src ${src.cls}" title="${src.title}">${esc(label)}</span>${compact ? '' : `<time>${fmtTime(m.ts)}</time>`}</div>
     <div class="bubble">${md(m.text)}${renderBlocks(compact ? (m.blocks || []).filter((b) => b.type === 'notice') : m.blocks)}</div>
     ${compact
-      ? (m.blocks?.length ? `<button class="link-btn" data-go="#/gpt/chat">${t('msg.details')}</button>` : '')
+      ? (m.blocks?.length ? `<button class="link-btn" data-go="#/chat">${t('msg.details')}</button>` : '')
       : `<div class="msg-tools">
           <button class="tool" data-act="speak-msg" data-id="${m.id}" title="${t('msg.speak')}">${icon('speak')}</button>
           <button class="tool" data-act="copy-msg" data-id="${m.id}" title="${t('msg.copy')}">${icon('copy')}</button>

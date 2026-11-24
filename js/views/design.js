@@ -5,8 +5,10 @@ import { store, actions } from '../store.js';
 import { esc } from '../util.js';
 import { icon, toast } from '../ui.js';
 import { applyTheme, measureContrast } from '../theme.js';
+import { t as tr } from '../i18n.js';
+const CK = ['textBg', 'textCard', 'text2Card', 'accentBg']; // Reihenfolge wie measureContrast()
 
-const TEXT = [{ v: 0.92, label: 'Klein' }, { v: 1, label: 'Normal' }, { v: 1.12, label: 'Groß' }];
+const TEXT = [{ v: 0.92, get label() { return tr('ds.small'); } }, { v: 1, get label() { return tr('ds.normal'); } }, { v: 1.12, get label() { return tr('ds.large'); } }];
 const set = (patch) => {
   const t = { ...(store.get().settings.theme || {}), ...patch };
   actions.setSettings({ theme: t });
@@ -16,22 +18,22 @@ const seg = (name, cur, opts) => `<div class="seg" role="radiogroup" aria-label=
 
 export default {
   id: 'design',
-  title: 'Darstellung',
+  get title() { return tr('ds.title'); },
   render(st) {
     const t = st.settings.theme || {};
     const light = document.documentElement.dataset.theme === 'light';
     const contrast = measureContrast();
     return `<div class="page page-narrow design-page">
-      <header class="page-head"><div><h1>Darstellung</h1><p class="muted">Zwei abgestimmte Designs. Alles andere stellt CARVIS automatisch ein.</p></div></header>
+      <header class="page-head"><div><h1>${esc(tr('ds.title'))}</h1><p class="muted">${esc(tr('ds.intro'))}</p></div></header>
       <section class="card design-basic">
-        <div class="design-row"><b>Modus</b>${seg('Modus', light, [{ label: 'Hell', icon: 'sun', act: 'design-mode', v: 'light', on: light }, { label: 'Dunkel', icon: 'moon', act: 'design-mode', v: 'dark', on: !light }])}</div>
-        <div class="design-row"><b>Textgröße</b>${seg('Textgröße', t.textScale, TEXT.map((x) => ({ label: x.label, act: 'design-text', v: x.v, on: Math.abs((t.textScale || 1) - x.v) < 0.03 })))}</div>
-        <div class="design-row"><b>Bewegung</b>${seg('Bewegung', st.settings.reduceMotion, [{ label: 'Sanft', act: 'design-motion', v: 'normal', on: !st.settings.reduceMotion }, { label: 'Reduziert', act: 'design-motion', v: 'reduced', on: !!st.settings.reduceMotion }])}</div>
-        <div class="design-row"><b>CARVIS-Orb</b>${seg('Orb', t.coreView, [{ label: 'Anzeigen', act: 'design-orb', v: 'full', on: t.coreView !== 'off' }, { label: 'Aus', act: 'design-orb', v: 'off', on: t.coreView === 'off' }])}</div>
+        <div class="design-row"><b>${esc(tr('mo.mode'))}</b>${seg(tr('mo.mode'), light, [{ label: tr('ds.light'), icon: 'sun', act: 'design-mode', v: 'light', on: light }, { label: tr('ds.dark'), icon: 'moon', act: 'design-mode', v: 'dark', on: !light }])}</div>
+        <div class="design-row"><b>${esc(tr('ds.textSize'))}</b>${seg(tr('ds.textSize'), t.textScale, TEXT.map((x) => ({ label: x.label, act: 'design-text', v: x.v, on: Math.abs((t.textScale || 1) - x.v) < 0.03 })))}</div>
+        <div class="design-row"><b>${esc(tr('ds.motion'))}</b>${seg(tr('ds.motion'), st.settings.reduceMotion, [{ label: tr('ds.gentle'), act: 'design-motion', v: 'normal', on: !st.settings.reduceMotion }, { label: tr('ds.reduced'), act: 'design-motion', v: 'reduced', on: !!st.settings.reduceMotion }])}</div>
+        <div class="design-row"><b>CARVIS-Orb</b>${seg('Orb', t.coreView, [{ label: tr('ds.show'), act: 'design-orb', v: 'full', on: t.coreView !== 'off' }, { label: tr('ds.off'), act: 'design-orb', v: 'off', on: t.coreView === 'off' }])}</div>
       </section>
-      <section class="card"><header class="card-head"><h2>${icon('preview')} Lesbarkeit</h2></header>
-        <ul class="status-list">${contrast.map(([k, v]) => `<li><span class="led led-${v >= 4.5 ? 'ok' : v >= 3 ? 'warn' : 'danger'}"></span>${esc(k)}<b>${v.toFixed(1)} : 1</b></li>`).join('')}</ul>
-        <p class="small muted">Gemessen an den tatsächlich angezeigten Farben (Ziel: mindestens 4,5 : 1 für Text).</p>
+      <section class="card"><header class="card-head"><h2>${icon('preview')} ${esc(tr('ds.readability'))}</h2></header>
+        <ul class="status-list">${contrast.map(([k, v], i) => `<li><span class="led led-${v >= 4.5 ? 'ok' : v >= 3 ? 'warn' : 'danger'}"></span>${esc(CK[i] ? tr(`ds.c.${CK[i]}`) : k)}<b>${v.toFixed(1)} : 1</b></li>`).join('')}</ul>
+        <p class="small muted">${esc(tr('ds.measured'))}</p>
       </section>
     </div>`;
   },
@@ -41,7 +43,7 @@ export default {
     if (act === 'design-text') set({ textScale: Number(v) });
     if (act === 'design-orb') set({ coreView: v });
     if (act === 'design-motion') { actions.setSettings({ reduceMotion: v === 'reduced' }); ctx.applySettings(); }
-    if (act === 'design-mode') toast(v === 'light' ? 'Helle Darstellung' : 'Dunkle Darstellung', 'info', 1200);
+    if (act === 'design-mode') toast(v === 'light' ? tr('ds.lightToast') : tr('ds.darkToast'), 'info', 1200);
     document.dispatchEvent(new Event('cc-theme'));
     ctx.rerender();
   },

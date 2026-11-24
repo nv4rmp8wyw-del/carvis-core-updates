@@ -1,4 +1,4 @@
-// Kleine Hilfsfunktionen ohne Abhängigkeiten.
+// Kleine Hilfsfunktionen (einzige Abhängigkeit: Sprachsystem für Datums-/Zeitformate).
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -17,21 +17,29 @@ export const isIOS = () =>
 export const isStandalone = () =>
   window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
 
-const dtf = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
-const dtfS = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-const dfl = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-const dfs = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+// Datums-/Zeitformate in der Oberflächensprache (je Sprache einmal erzeugt).
+import { t, langInfo } from './i18n.js';
+const FMT = {};
+const fmt = (kind) => {
+  const loc = langInfo().speech;
+  const key = `${loc}|${kind}`;
+  if (!FMT[key]) FMT[key] = new Intl.DateTimeFormat(loc, {
+    time: { hour: '2-digit', minute: '2-digit' }, timeS: { hour: '2-digit', minute: '2-digit', second: '2-digit' },
+    long: { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }, short: { day: '2-digit', month: '2-digit', year: 'numeric' },
+  }[kind]);
+  return FMT[key];
+};
 
-export const fmtTime = (d = new Date(), sec = false) => (sec ? dtfS : dtf).format(new Date(d));
-export const fmtDateLong = (d = new Date()) => dfl.format(new Date(d));
-export const fmtDate = (d) => (d ? dfs.format(new Date(d)) : '–');
+export const fmtTime = (d = new Date(), sec = false) => fmt(sec ? 'timeS' : 'time').format(new Date(d));
+export const fmtDateLong = (d = new Date()) => fmt('long').format(new Date(d));
+export const fmtDate = (d) => (d ? fmt('short').format(new Date(d)) : '–');
 
 export function relTime(ts) {
   const diff = (Date.now() - ts) / 1000;
-  if (diff < 45) return 'gerade eben';
-  if (diff < 3600) return `vor ${Math.round(diff / 60)} Min.`;
-  if (diff < 86400) return `vor ${Math.round(diff / 3600)} Std.`;
-  if (diff < 86400 * 7) return `vor ${Math.round(diff / 86400)} Tg.`;
+  if (diff < 45) return t('rt.now');
+  if (diff < 3600) return t('rt.min', { n: Math.round(diff / 60) });
+  if (diff < 86400) return t('rt.h', { n: Math.round(diff / 3600) });
+  if (diff < 86400 * 7) return t('rt.d', { n: Math.round(diff / 86400) });
   return fmtDate(ts);
 }
 

@@ -38,30 +38,25 @@ function loadView(v) {
   return v._p;
 }
 import { projects, tasks, previews, documents, memory, chips, blocksToText } from './views/workspace.js';
-import { gpt } from './views/gpt.js';
+import more from './views/more.js';
+import gaming from './views/gaming.js';
 import talk, { modelMenu } from './views/talk.js';
 import { answering } from './ai/busy.js';
 import { initSearch, openSearch, searchOpen } from './search.js';
 import { ai, onAI, autoConnectAI, setupModel, waitForOllama, installOllama, PHASE, OLLAMA_DOWNLOAD } from './ai/autoconnect.js';
 
-const VIEWS = [dashboard, talk, gpt, models, agents, business, computer, finance, ucc, projects, tasks, previews, documents, memory, design, perf, update, versions, healthView, settings];
+const VIEWS = [dashboard, talk, more, gaming, models, agents, business, computer, finance, ucc, projects, tasks, previews, documents, memory, design, perf, update, versions, healthView, settings];
 // 4.1: genau vier Hauptbereiche. Alles Weitere liegt im kompakten „Mehr“-Menü (nichts wurde entfernt).
 // v1.2 (D-054): Reihenfolge laut Auftrag – CARVIS, Chat, GPT, Dashboard (Strg+1 … 4)
+// v1.3 MASTER UPGRADE (D-066): GPT-Abteilung abgeschafft – ihre Fähigkeiten (Vergleichen, Prüfen, Team) stecken im Chat.
+// Hauptnavigation: CARVIS · Chat · Dashboard · Mehr (Strg+1 … 4); Einstellungen separat unten.
 const TABS = [
   { id: 'carvis', get title() { return t('nav.carvis'); }, icon: 'mic', href: '#/carvis', key: '1' },
-  { id: 'chat', get title() { return t('nav.chat'); }, icon: 'chat', href: '#/gpt/talk', key: '2' },
-  { id: 'gpt', get title() { return t('nav.gpt'); }, icon: 'columns', href: '#/gpt/chat', key: '3' },
-  { id: 'dashboard', get title() { return t('nav.dashboard'); }, icon: 'dashboard', href: '#/gpt/dashboard', key: '4' },
+  { id: 'chat', get title() { return t('nav.chat'); }, icon: 'chat', href: '#/chat', key: '2' },
+  { id: 'dashboard', get title() { return t('nav.dashboard'); }, icon: 'dashboard', href: '#/dashboard', key: '3' },
+  { id: 'more', get title() { return t('nav.moreShort'); }, icon: 'cube', href: '#/more', key: '4' },
 ];
-// Linke Hauptnavigation: danach Agenten, Automatisierung, Projekte, Analyse, Tools; unten Einstellungen.
-// Jeder Eintrag führt zu einer vorhandenen, funktionierenden Ansicht (keine Platzhalter).
-const SIDE_MORE = [
-  { id: 'agents', key: 'nav.agents', icon: 'layers', href: '#/gpt/agents' },
-  { id: 'ucc', key: 'nav.automation', icon: 'bolt', href: '#/gpt/ucc' },
-  { id: 'projects', key: 'nav.projects', icon: 'project', href: '#/gpt/projects' },
-  { id: 'health', key: 'nav.analysis', icon: 'chart', href: '#/gpt/health' },
-  { id: 'tools', key: 'nav.tools', icon: 'cube', act: 'more-menu' },
-];
+// „Mehr“ ist eine eigene Zentrale (js/views/more.js) mit Kategorien und Detailansichten – keine aufklappbare Liste mehr.
 const MORE = [
   { secKey: 'more.ai', items: ['models', 'agents', 'health', 'update', 'versions', 'settings'] },
   { secKey: 'more.pc', items: ['perf', 'computer', 'ucc'] },
@@ -72,7 +67,9 @@ const AREAS = {}; // 4.1: keine Unterleisten mehr
 // Sichtbare Namen der Ansichten aus dem Sprachsystem (Rückfall: Titel der Ansicht)
 const viewTitle = (id) => { const k = `view.${id}`; const v = t(k); return v === k ? (VIEWS.find((x) => x.id === id)?.title || id) : v; };
 const SUBTITLE = { get dashboard() { return t('view.dashboard'); }, get chat() { return t('view.chat'); } };
-const tabOf = () => (mode === 'carvis' ? 'carvis' : viewId === 'dashboard' ? 'dashboard' : viewId === 'talk' ? 'chat' : viewId === 'chat' ? 'gpt' : 'more');
+const tabOf = () => (mode === 'carvis' ? 'carvis' : viewId === 'dashboard' ? 'dashboard' : viewId === 'talk' ? 'chat' : viewId === 'settings' ? 'settings' : 'more');
+// Kanonische Adresse einer Ansicht (kurz, ohne „gpt“); Chat heißt intern weiter „talk“
+const viewHref = (id, sec) => `#/${id === 'talk' ? 'chat' : id}${sec ? `/${sec}` : ''}`;
 // Statussatz unter dem Orb (zeigt nur echte Zustände)
 const CORE_SENTENCE = new Proxy({}, { get: (_, k) => t(`state.${String(k)}`) });
 const CORE_LABEL = new Proxy({}, { get: (_, k) => (typeof k === 'string' ? t(`chip.${k}`) : undefined) });
@@ -92,6 +89,7 @@ const status = { llm: 'unknown', sw: false, wake: false, online: navigator.onLin
 
 let mode = 'carvis';
 let viewId = 'dashboard';
+let viewSub = ''; // Unterbereich aus der Adresse (#/<ansicht>/<bereich>), z. B. Kategorie in „Mehr“
 let busy = false;
 let coreState = 'idle';
 let pendingRender = false;
@@ -120,6 +118,7 @@ const ctx = {
   renderStatus: () => renderStatus(true),
   send: (text, opts) => send(text, opts),
   paintFeeds: () => renderFeeds(),
+  get sub() { return viewSub; }, // Unterbereich aus der Adresse (#/<ansicht>/<bereich>)
   applySettings,
   quickTask,
   speak,
@@ -155,15 +154,24 @@ function route() {
   // Öffentliche Website: ohne Ziel-Route die schlanke Startseite zeigen (nicht in der Windows-App, nicht auf localhost)
   if (isSite() && isLandingRoute()) { showLanding(); return; }
   hideLanding();
-  const m = (location.hash || '#/carvis').match(/^#\/(carvis|gpt)(?:\/(\w+))?/);
+  const m = (location.hash || '#/carvis').match(/^#\/([\w-]+)(?:\/([\w-]+))?/);
   if (!m) return location.replace('#/carvis');
-  setMode(m[1]);
+  // Alte Adressen (bis v1.2: #/gpt/<ansicht>) einmalig umleiten – ohne zusätzlichen Verlaufseintrag, ohne Schleife
   if (m[1] === 'gpt') {
-    const next = VIEWS.some((v) => v.id === m[2]) ? m[2] : 'dashboard';
-    viewId = next;
-    renderView();
-    viewEl.scrollTop = 0;
+    const alt = m[2] || 'dashboard';
+    const ziel = alt === 'chat' || alt === 'talk' ? 'chat' : VIEWS.some((v) => v.id === alt) ? alt : 'dashboard';
+    return location.replace(`#/${ziel}`);
   }
+  if (m[1] === 'carvis') { setMode('carvis'); closeSheet(); closePopover(); return; }
+  const id = m[1] === 'chat' ? 'talk' : m[1];
+  if (!VIEWS.some((v) => v.id === id)) return location.replace('#/carvis');
+  setMode('gpt'); // interner Name des Ansichtsmodus (alles außer CARVIS); nicht sichtbar
+  viewId = id;
+  viewSub = m[2] || '';
+  renderView();
+  viewEl.scrollTop = 0;
+  // Unterbereich (#/<ansicht>/<bereich>): passenden Abschnitt zeigen, falls die Ansicht ihn markiert (data-sec)
+  if (viewSub) requestAnimationFrame(() => { const sec = viewEl.querySelector(`[data-sec="${CSS.escape(viewSub)}"]`); if (sec) { sec.scrollIntoView({ block: 'start' }); sec.classList.add('sec-focus'); setTimeout(() => sec.classList.remove('sec-focus'), 1600); } });
   closeSheet();
   closePopover();
 }
@@ -182,11 +190,8 @@ function renderSidebar() {
   const nav = $('#sb-nav');
   if (!nav) return;
   const a = (x) => `<a href="${x.href}" data-area="${x.id}" title="${esc(x.title)}${x.key ? ` (Ctrl+${x.key})` : ''}">${icon(x.icon)}<span>${esc(x.title)}</span></a>`;
-  const m = (x) => (x.act
-    ? `<button type="button" data-side="${x.id}" data-act="${x.act}" aria-haspopup="menu" title="${esc(t(x.key))}">${icon(x.icon)}<span>${esc(t(x.key))}</span></button>`
-    : `<a href="${x.href}" data-side="${x.id}" title="${esc(t(x.key))}">${icon(x.icon)}<span>${esc(t(x.key))}</span></a>`);
-  nav.innerHTML = `<div class="sb-group">${TABS.map(a).join('')}</div><hr><div class="sb-group">${SIDE_MORE.map(m).join('')}</div>
-    <div class="sb-bottom"><hr><a href="#/gpt/settings" data-side="settings" title="${esc(t('nav.settings'))}">${icon('settings')}<span>${esc(t('nav.settings'))}</span></a>
+  nav.innerHTML = `<div class="sb-group">${TABS.map(a).join('')}</div>
+    <div class="sb-bottom"><hr><a href="#/settings" data-side="settings" data-area="settings" title="${esc(t('nav.settings'))}">${icon('settings')}<span>${esc(t('nav.settings'))}</span></a>
     <button type="button" class="sb-toggle" data-act="sb-toggle" aria-label="${esc(t('nav.collapse'))}" title="${esc(t('nav.collapse'))}">${icon('sidebar')}</button></div>`;
 }
 function markSidebar() {
@@ -203,7 +208,7 @@ function renderNav() {
   renderSidebar();
   // Symbole für die Seitenleiste (Text bleibt als Beschriftung)
   $$('#tabs a[data-area]').forEach((el) => { const tab = TABS.find((x) => x.id === el.dataset.area); if (tab) { el.innerHTML = `${icon(tab.icon)}<span>${tab.title}</span>`; el.title = `${tab.title} (Ctrl+${tab.key})`; } });
-  $('#bottom-nav').innerHTML = TABS.map((a) => `<a href="${a.href}" data-area="${a.id}">${icon(a.icon)}<span>${a.title}</span></a>`).join('') + `<button type="button" data-area="more" data-act="more-menu" aria-haspopup="menu">${icon('more')}<span>${t('common.more')}</span></button>`;
+  $('#bottom-nav').innerHTML = TABS.map((a) => `<a href="${a.href}" data-area="${a.id}">${icon(a.icon)}<span>${a.title}</span></a>`).join('');
 }
 
 function updateNav() {
@@ -222,7 +227,7 @@ function updateNav() {
   if (area) {
     sub.hidden = false;
     const title = (id) => viewTitle(id);
-    const link = (id) => `<a href="#/gpt/${id}" data-view="${id}" class="${id === viewId ? 'on' : ''}" ${id === viewId ? 'aria-current="page"' : ''}>${title(id)}</a>`;
+    const link = (id) => `<a href="${viewHref(id)}" data-view="${id}" class="${id === viewId ? 'on' : ''}" ${id === viewId ? 'aria-current="page"' : ''}>${title(id)}</a>`;
     const inMore = area.more.includes(viewId);
     const html = area.main.map(link).join('') + `<button type="button" class="sub-more ${inMore ? 'on' : ''}" data-act="sub-more" aria-haspopup="menu" aria-expanded="false">${inMore ? title(viewId) : t('common.more')}${icon('chevron')}</button>`;
     if (sub.dataset.k !== html) { sub.dataset.k = html; sub.innerHTML = html; }
@@ -245,7 +250,7 @@ document.fonts?.ready.then(moveTabIndicator);
 
 function moreMenu(el) {
   const items = [];
-  MORE.forEach((g) => { items.push({ sec: t(g.secKey) }); g.items.forEach((id) => { const v = VIEWS.find((x) => x.id === id); if (v) items.push({ label: viewTitle(id), icon: v.icon, on: mode === 'gpt' && id === viewId, run: () => (location.hash = `#/gpt/${id}`) }); }); });
+  MORE.forEach((g) => { items.push({ sec: t(g.secKey) }); g.items.forEach((id) => { const v = VIEWS.find((x) => x.id === id); if (v) items.push({ label: viewTitle(id), icon: v.icon, on: mode === 'gpt' && id === viewId, run: () => (location.hash = viewHref(id)) }); }); });
   popover(el, items, { align: 'end', label: t('nav.more') });
 }
 function toggleTheme() {
@@ -283,7 +288,7 @@ function paintThemeBtn() {
 function subMore(el) {
   const area = AREAS[tabOf()];
   if (!area) return;
-  popover(el, area.more.map((id) => { const v = VIEWS.find((x) => x.id === id); return { label: viewTitle(id), icon: v.icon, on: id === viewId, run: () => (location.hash = `#/gpt/${id}`) }; }), { label: t('nav.more') });
+  popover(el, area.more.map((id) => { const v = VIEWS.find((x) => x.id === id); return { label: viewTitle(id), icon: v.icon, on: id === viewId, run: () => (location.hash = viewHref(id)) }; }), { label: t('nav.more') });
 }
 
 let lastHtml = '';
@@ -304,7 +309,7 @@ function renderView() {
     uiOk = false;
     health.uiError(`Ansicht ${v.id}`, e);
     viewEl.innerHTML = `<div class="page"><div class="notice notice-warn" data-ui-fallback><b>Diese Ansicht hatte einen Fehler.</b> Deine Daten sind gespeichert und unverändert. CARVIS versucht, sie neu aufzubauen.
-      <div class="row-actions" style="margin-top:10px"><button class="btn btn-sm" data-act="heal-rerender">Neu aufbauen</button><a class="btn btn-sm btn-ghost" href="#/gpt/health">Systemzustand</a></div></div></div>`;
+      <div class="row-actions" style="margin-top:10px"><button class="btn btn-sm" data-act="heal-rerender">Neu aufbauen</button><a class="btn btn-sm btn-ghost" href="#/health">Systemzustand</a></div></div></div>`;
     lastHtml = ''; viewEl.dataset.view = v.id;
     return;
   }
@@ -317,7 +322,7 @@ function renderView() {
   if (scroll) viewEl.scrollTop = scroll;
   if (winY) window.scrollTo(0, winY);
   viewEl.dataset.view = v.id;
-  if (v.id === 'chat') renderFeeds();
+  if (v.id === 'talk') renderFeeds();
   try { v.onMount?.(viewEl, ctx); } catch (e) { uiOk = false; health.uiError(`Ansicht ${v.id} (Start)`, e); }
   applySpeed(store.get().settings.theme?.speed);
   updateNav();
@@ -366,16 +371,50 @@ function renderFeeds() {
       : `<div class="tk-empty-main"><div class="mini-orb" aria-hidden="true"></div><b>${t('chat.emptyTitle')}</b><span>${esc(t('chat.emptySub', { m: talkModelHint() }))}</span></div>`;
     tf.scrollTop = tf.scrollHeight;
   }
-  const gf = $('#gpt-feed');
-  if (gf) {
-    gf.innerHTML = msgs.length || busy
-      ? msgs.map((m) => renderMessage(m)).join('') + (busy ? thinkingBubble(stage, partial) : '')
-      : `<div class="gw-empty"><div class="mini-core" aria-hidden="true"></div><b>CARVIS · Auto</b><span>${t('gpt.empty')}</span></div>`;
-    gf.scrollTop = gf.scrollHeight;
+}
+
+// v1.3 (D-066): frühere GPT-Fähigkeiten im Chat. „Vergleichen“: mehrere geprüfte Modelle beantworten dieselbe Frage
+// nacheinander (lokal nie parallel – Speicher). „Prüfen“: ein Modell antwortet, ein zweites prüft die Antwort.
+// Nur Modelle mit bestandener echter Prüfung; externe nur mit Zustimmung, kostenpflichtige nur, wenn erlaubt.
+function multiModels() {
+  const st = store.get();
+  return st.experts.filter((e) => e.enabled && e.status === 'ok' && (e.local || st.consents[e.vendorKey]) && (e.cost !== 'paid' || st.settings.allowPaid)).slice(0, 3);
+}
+async function multiAnswer(text, strategy) {
+  if (!text) return;
+  const list = multiModels();
+  if (list.length < 2) { toast(t('chat.multiNeedTwo'), 'info', 5000); return send(text); }
+  if (busy) return toast(t('toast.busy'));
+  const { callExpert } = await import('./ai/providers.js');
+  const { answerLanguage } = await import('./ai/orchestrator.js');
+  actions.addMessage({ role: 'user', text });
+  busy = true; answerCtrl = new AbortController(); const ctrl = answerCtrl; setCore('thinking'); renderFeeds(); answering.begin();
+  const sys = { role: 'system', content: `Du bist ein KI-Modell in CARVIS CORE. ${answerLanguage()} Antworte klar und ehrlich; erfinde keine Fakten.` };
+  const ask = async (ex, content) => { stage = t('chat.multiStage', { m: ex.label }); renderFeeds(); const r = await callExpert(ex, [sys, { role: 'user', content }], store.get().settings, { timeout: 120000, signal: ctrl.signal }); actions.recordExpert(ex.id, { ok: true, ms: r.ms }); return r; };
+  try {
+    if (strategy === 'compare') {
+      for (const ex of list) {
+        if (ctrl.signal.aborted) break;
+        try { const r = await ask(ex, text); actions.addMessage({ role: 'assistant', text: r.content, source: 'llm', model: `${ex.label} · ${t('chat.mode.compare')}`, ms: r.ms }); }
+        catch (e) { actions.recordExpert(ex.id, { ok: false, error: e.message }); actions.addMessage({ role: 'assistant', text: t('chat.multiFail', { m: ex.label, e: e.message }), source: 'system', error: true }); }
+        renderFeeds();
+      }
+    } else {
+      const [a, b] = list;
+      const r1 = await ask(a, text);
+      actions.addMessage({ role: 'assistant', text: r1.content, source: 'llm', model: a.label, ms: r1.ms }); renderFeeds();
+      const r2 = await ask(b, `Prüfe die folgende Antwort auf sachliche Fehler, Lücken und Unklarheiten. Nenne konkrete Korrekturen; wenn sie stimmt, sag das kurz.\n\nFrage:\n${text}\n\nAntwort von ${a.label}:\n${r1.content}`);
+      actions.addMessage({ role: 'assistant', text: r2.content, source: 'llm', model: `${b.label} · ${t('chat.mode.review')}`, ms: r2.ms });
+    }
+  } catch (e) {
+    actions.addMessage({ role: 'assistant', text: t('chat.multiFail', { m: '', e: e.message }), source: 'system', error: true });
+  } finally {
+    busy = false; stage = ''; answering.end(); setCore('idle'); renderFeeds();
   }
 }
 
-async function send(text, { viaVoice = false, collab } = {}) {
+async function send(text, { viaVoice = false, collab, strategy } = {}) {
+  if (strategy === 'compare' || strategy === 'review') return multiAnswer((text || '').trim(), strategy);
   text = (text || '').trim();
   if (!text) return;
   if (busy) return toast(t('toast.busy'));
@@ -402,7 +441,6 @@ async function send(text, { viaVoice = false, collab } = {}) {
         partial = t;
         if (first) { renderFeeds(); return; }
         $$('.msg-thinking .stream').forEach((el) => { el.innerHTML = md(t); });
-        const gf = $('#gpt-feed'); if (gf) gf.scrollTop = gf.scrollHeight;
         const tf = $('#talk-feed'); if (tf) tf.scrollTop = tf.scrollHeight;
       },
       confirm: (msg, o) => confirmDialog(msg, o),
@@ -463,7 +501,7 @@ function speak(text, { converse = false, onBlocked } = {}) {
 // Spracheingabe
 // =============================================================
 function activeInput() {
-  return mode === 'gpt' && viewId === 'chat' ? $('#gpt-form textarea') : mode === 'gpt' && viewId === 'talk' ? $('#talk-input') : $('#carvis-form input');
+  return mode === 'gpt' && viewId === 'talk' ? $('#talk-input') : $('#carvis-form input');
 }
 
 function setMicUI(on) {
@@ -551,7 +589,7 @@ function renderStatus(rerenderViews) {
   const label = ai.phase === 'bereit' ? `${t('ai.phase.bereit')} · ${ai.model}` : ai.phase === 'idle' ? t('ai.connect') : PHASE[ai.phase];
   pill.innerHTML = `<span class="led led-${tone}${tone === 'idle' && ai.running ? ' led-pulse' : ''}"></span>${esc(label)}`;
   pill.title = ai.phase === 'bereit' ? t('ai.verified', { detail: ai.detail }) : `${PHASE[ai.phase]}${ai.detail ? ` – ${ai.detail}` : ''}`;
-  pill.dataset.go = '#/gpt/dashboard';
+  pill.dataset.go = '#/dashboard';
   if (coreState === 'idle') setCore('idle'); // Ruhezustand (online/KI) aktuell halten
   const cb = $('#talk-btn');
   if (cb) {
@@ -624,10 +662,12 @@ const GLOBAL = {
     applySettings();
     if (store.get().settings.wakeWord) toast(t('toast.wakeOn'), 'ok');
   },
-  suggest: (el) => (mode === 'gpt' && viewId === 'chat' ? gpt.sendFromComposer(el.dataset.text, ctx) : send(el.dataset.text)),
+  suggest: (el) => send(el.dataset.text),
   'sub-more': (el) => subMore(el),
   'more-menu': (el) => moreMenu(el),
   'search-open': () => openSearch(),
+  'nav-back': () => navBack(),
+  'nav-fwd': () => navFwd(),
   // Website-Download (D-056): Hauptklick = Portable EXE (Link im HTML), Menü = Installer, Hinweise. Keine früheren Versionen (kein Benutzer-Downgrade).
   'dl-menu': (el) => import('./downloads.js').then((d) => popover(el, [
     { label: t('dl.portable'), icon: 'update', run: () => { location.href = d.portableUrl(); } },
@@ -648,7 +688,7 @@ const GLOBAL = {
       { label: t('carvis.menuConversation'), icon: 'mic', on: !!s.conversationMode, run: () => { actions.setSettings({ conversationMode: !s.conversationMode }); toast(t(!s.conversationMode ? 'toast.convOn' : 'toast.convOff'), 'info', 1400); } },
       ...(voice.wakeSupported ? [{ label: t('carvis.menuWake'), icon: 'core', on: !!status.wake, run: () => GLOBAL['toggle-wake']?.() }] : []),
       { label: t('carvis.menuStopAnswer'), icon: 'close', run: () => { answerCtrl?.abort(); voice.cancelSpeak(); if (coreState === 'speaking') setCore('idle'); } },
-      { sec: t('common.more') }, { label: t('carvis.menuVoiceSettings'), icon: 'settings', run: () => (location.hash = '#/gpt/settings') },
+      { sec: t('common.more') }, { label: t('carvis.menuVoiceSettings'), icon: 'settings', run: () => (location.hash = '#/settings') },
     ], { align: 'end', label: t('carvis.menuTitle') });
   },
   'toggle-theme': () => { toggleTheme(); refreshLanding(); },
@@ -725,10 +765,10 @@ const GLOBAL = {
     const name = await quickText(t('project.new'), t('project.name'), t('project.example'));
     if (name) { actions.addProject({ name }); toast(t('project.added'), 'ok'); }
   },
-  'quick-doc': () => { const d = actions.addDocument({ title: t('doc.new') }); documents.open(d.id); location.hash = '#/gpt/documents'; },
+  'quick-doc': () => { const d = actions.addDocument({ title: t('doc.new') }); documents.open(d.id); location.hash = '#/documents'; },
   'quick-plan': async () => {
     const goal = await quickText(t('plan.title'), t('plan.ask'), t('plan.example'));
-    if (goal) { location.hash = '#/gpt/chat'; send(t('plan.prompt', { goal })); }
+    if (goal) { location.hash = '#/chat'; send(t('plan.prompt', { goal })); }
   },
 };
 
@@ -746,35 +786,40 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('keydown', (e) => {
   const t = e.target;
+  if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !t.matches?.('input, textarea, [contenteditable="true"]')) { e.preventDefault(); (e.key === 'ArrowLeft' ? navBack : navFwd)(); }
   if ((e.key === 'Enter' || e.key === ' ') && t.matches?.('[role="button"][data-act]')) { e.preventDefault(); t.click(); }
   if (t.matches?.('#gpt-form textarea') && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); t.form.requestSubmit(); }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && t.closest?.('[data-form="doc-save"]')) { e.preventDefault(); t.closest('form').requestSubmit(); }
   if (e.key === 'Escape' && mode === 'carvis') { if (voice.listening) voice.abort(); voice.cancelSpeak(); }
+  // „/“ springt in das Suchfeld der aktuellen Ansicht (z. B. Mehr-Zentrale), wenn gerade nicht getippt wird
+  if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !t.matches?.('input, textarea, select, [contenteditable="true"]')) { const q = viewEl.querySelector('[data-slash]'); if (q) { e.preventDefault(); q.focus(); } }
   // 4.1 Tastaturkürzel: Strg/⌘+1…4 Bereiche · Strg/⌘+Umschalt+L Hell/Dunkel · Strg/⌘+Umschalt+O neue Unterhaltung
   if ((e.metaKey || e.ctrlKey) && !e.altKey) {
     const tab = TABS.find((x) => x.key === e.key);
     if (tab && !e.shiftKey) { e.preventDefault(); location.hash = tab.href; }
     if (e.shiftKey && e.key.toLowerCase() === 'l') { e.preventDefault(); toggleTheme(); }
     if (!e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!searchOpen()) openSearch(); }
-    if (e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); actions.newChat(); location.hash = '#/gpt/talk'; }
+    if (e.key === '[') { e.preventDefault(); navBack(); }
+    if (e.key === ']') { e.preventDefault(); navFwd(); }
+    if (e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); actions.newChat(); location.hash = '#/chat'; }
   }
 });
 
 document.addEventListener('input', (e) => {
   if (e.target.matches('#gpt-form textarea')) autoGrow(e.target);
+  const v = currentView();
+  if (mode === 'gpt' && viewEl.contains(e.target) && v.onInput) v.onInput(e.target, ctx);
 });
 const autoGrow = (ta) => { ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 180)}px`; };
 
 document.addEventListener('submit', (e) => {
   const f = e.target;
   e.preventDefault();
-  if (f.id === 'carvis-form' || f.id === 'gpt-form') {
+  if (f.id === 'carvis-form') {
     const inp = f.elements.q;
     const text = inp.value;
     inp.value = '';
-    if (inp.tagName === 'TEXTAREA') autoGrow(inp);
-    if (f.id === 'gpt-form') gpt.sendFromComposer(text, ctx);
-    else send(text);
+    send(text);
     return;
   }
   const v = currentView();
@@ -826,13 +871,14 @@ if (voice.ttsSupported) speechSynthesis.addEventListener?.('voiceschanged', () =
 // =============================================================
 store.subscribe(() => {
   renderFeeds();
-  if (mode === 'gpt' && viewId === 'chat') gpt.refresh();
   if (mode === 'gpt' && viewId === 'talk') talk.refresh();
   renderStatus(false);
   safeRerender();
 });
 
-$('#carvis-chips').innerHTML = chips(['Was kannst du?', 'Wie gehe ich bei einer App vor?', 'Zeige meine Aufgaben', 'Visualisiere meine Projekte']);
+const carvisChips = () => { const el = $('#carvis-chips'); if (el) { el.innerHTML = chips(t('lc.carvisChips')); el.hidden = !el.innerHTML; } };
+carvisChips();
+onLang(carvisChips);
 renderNav();
 // Website: „Download for Windows“ nur im Browser (nicht in der Windows-App selbst). Ziel ist immer die öffentliche STABLE.
 if (!(window.__TAURI__ && window.__TAURI__.core)) import('./downloads.js').then((d) => { const a = $('#dl-main'); if (a) { a.href = d.portableUrl(); a.setAttribute('download', ''); $('#dl-split').hidden = false; } }).catch(() => {});
@@ -842,14 +888,32 @@ import('./agents.js').then((m) => { agentList = m.AGENTS || []; }).catch(() => {
 initSearch({
   views: () => [
     ...TABS.map((x) => ({ title: x.title, icon: x.icon, href: x.href })),
-    ...SIDE_MORE.filter((x) => x.href).map((x) => ({ title: t(x.key), icon: x.icon, href: x.href })),
-    ...MORE.flatMap((g) => g.items).filter((id) => VIEWS.some((v) => v.id === id)).map((id) => ({ title: viewTitle(id), icon: VIEWS.find((v) => v.id === id).icon, href: `#/gpt/${id}` })),
+    ...MORE.flatMap((g) => g.items).filter((id) => VIEWS.some((v) => v.id === id)).map((id) => ({ title: viewTitle(id), icon: VIEWS.find((v) => v.id === id).icon, href: viewHref(id) })),
   ].filter((x, i, arr) => arr.findIndex((y) => y.href === x.href) === i),
   toggleTheme: () => toggleTheme(),
   connectAi: () => autoConnectAI({ force: true }),
   agents: () => agentList,
 });
-onAI(() => { renderStatus(false); if (mode === 'gpt' && ['dashboard', 'talk'].includes(viewId)) { if (viewId === 'talk') { talk.refresh(); safeRerender(); } else safeRerender(); } });
+onAI(() => { renderStatus(false); if (mode === 'gpt' && ['dashboard', 'talk', 'models'].includes(viewId)) { if (viewId === 'talk') { talk.refresh(); safeRerender(); } else safeRerender(); } });
+// v1.3 (D-057): Zurück/Vorwärts über einen eigenen Verlauf der Ansichten. Gleiches Verhalten im Browser und in der
+// Windows-App, keine Schleifen (gleiche Ansicht wird nicht doppelt eingetragen), höchstens 50 Einträge.
+// Eingaben bleiben erhalten, weil die Ansichten ihren Zustand selbst halten (Chat-Entwurf, GPT-Fenster, Store).
+const NAV = { list: [location.hash || '#/carvis'], i: 0, moving: false };
+function navUpdate() {
+  const b = $('#nav-back'), f = $('#nav-fwd');
+  if (b) b.disabled = NAV.i <= 0;
+  if (f) f.disabled = NAV.i >= NAV.list.length - 1;
+}
+function navGo(i) { if (i < 0 || i >= NAV.list.length) return; NAV.i = i; NAV.moving = true; location.hash = NAV.list[i]; navUpdate(); }
+function navBack() { navGo(NAV.i - 1); }
+function navFwd() { navGo(NAV.i + 1); }
+window.addEventListener('hashchange', () => {
+  const h = location.hash || '#/carvis';
+  if (NAV.moving) NAV.moving = false;
+  else if (h !== NAV.list[NAV.i]) { NAV.list = NAV.list.slice(0, NAV.i + 1).concat(h).slice(-50); NAV.i = NAV.list.length - 1; }
+  navUpdate();
+});
+document.addEventListener('mouseup', (e) => { if (e.button === 3) { e.preventDefault(); navBack(); } if (e.button === 4) { e.preventDefault(); navFwd(); } });
 window.addEventListener('hashchange', route);
 onLang(refreshLanding);
 applyStatic();

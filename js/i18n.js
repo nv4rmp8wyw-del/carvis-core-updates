@@ -3,16 +3,20 @@
 // - Standardsprache Englisch. Auswahl wird in settings.uiLang gespeichert; Sprachwechsel gilt sofort (onLang).
 // - Fehlt ein Schlüssel in einer Sprache, gilt Englisch (tools/test-i18n.cjs meldet fehlende Schlüssel als Fehler).
 // - Neue Sprache: Datei js/lang/<code>.js anlegen (gleiche Schlüssel wie en.js) und unten in LANGS eintragen.
+// - Performance (QUALITY_METRICS, v1.3): Beim Start werden nur Englisch (Rückfall) und die gespeicherte Sprache geladen,
+//   weitere Sprachen erst beim Umschalten (je ~100 KB). Offline liefert der Service Worker alle Sprachdateien aus dem Cache.
 import en from './lang/en.js';
-import de from './lang/de.js';
-import it from './lang/it.js';
-import es from './lang/es.js';
-import fr from './lang/fr.js';
-import pt from './lang/pt.js';
-import nl from './lang/nl.js';
-import pl from './lang/pl.js';
 
-export const DICT = { en, de, it, es, fr, pt, nl, pl };
+export const DICT = { en };
+const LADEN = {
+  de: () => import('./lang/de.js'), it: () => import('./lang/it.js'), es: () => import('./lang/es.js'), fr: () => import('./lang/fr.js'),
+  pt: () => import('./lang/pt.js'), nl: () => import('./lang/nl.js'), pl: () => import('./lang/pl.js'),
+};
+/** Sprachdatei nachladen (einmalig). false, wenn sie nicht geladen werden kann (z. B. offline ohne Cache) – dann gilt Englisch. */
+export async function loadLang(code) {
+  if (!DICT[code] && LADEN[code]) { try { DICT[code] = (await LADEN[code]()).default; } catch { /* Rückfall Englisch */ } }
+  return !!DICT[code];
+}
 // speech: Sprache für Spracheingabe/-ausgabe und für die Antworten der KI
 export const LANGS = [
   { code: 'en', name: 'English', speech: 'en-US', ai: 'English' },
@@ -26,7 +30,18 @@ export const LANGS = [
 ];
 
 /** Standard: Englisch. Nur der Test-Server (tools/dev-server.py) setzt data-test-lang, damit Bestandstests ihre Sprache behalten. */
-export const defaultLang = () => (typeof document !== 'undefined' && DICT[document.documentElement.dataset.testLang]) ? document.documentElement.dataset.testLang : 'en';
+const bekannt = (c) => LANGS.some((l) => l.code === c);
+export const defaultLang = () => (typeof document !== 'undefined' && bekannt(document.documentElement.dataset.testLang) && DICT[document.documentElement.dataset.testLang]) ? document.documentElement.dataset.testLang : 'en';
+
+// Beim Laden dieses Moduls: gespeicherte Oberflächensprache (und Testsprache des Dev-Servers) vorab laden – alle Importeure
+// warten darauf (Top-Level-await), dadurch bleiben t(), initLang() und die Beispieldaten in store.js synchron.
+{
+  let gespeichert = null;
+  // gleiche Regel wie die Migration in store.js: Einstellungen ohne uiLang stammen aus früheren, rein deutschen Versionen → Deutsch
+  try { const st = JSON.parse(localStorage.getItem('ccc.state.v1') || '{}').settings; gespeichert = st ? ('uiLang' in st ? st.uiLang : 'de') : null; } catch { /* kein Speicher */ }
+  const test = typeof document !== 'undefined' ? document.documentElement.dataset.testLang : null;
+  await Promise.all([gespeichert, test].filter((c) => c && c !== 'en' && bekannt(c)).map(loadLang));
+}
 
 let cur = 'en';
 const subs = new Set();
@@ -40,7 +55,8 @@ export function initLang(stored) {
   return cur;
 }
 export function setLang(code) {
-  if (!DICT[code] || code === cur) return cur;
+  if (!bekannt(code) || code === cur) return cur;
+  if (!DICT[code]) { loadLang(code).then((ok) => ok && setLang(code)); return cur; } // erst laden, dann umschalten
   cur = code;
   if (typeof document !== 'undefined') { document.documentElement.lang = cur; applyStatic(); }
   subs.forEach((f) => { try { f(cur); } catch { /* Abonnent */ } });

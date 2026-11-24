@@ -1,7 +1,12 @@
 // Zentraler, lokaler Zustand (localStorage). Beide Modi (CARVIS & GPT) teilen ihn.
 import { uid } from './util.js';
+import { DICT, defaultLang } from './i18n.js';
+// Beispieldaten beim allerersten Start in der Startsprache (gespeicherte Daten werden nie übersetzt)
+let seedLang = null; // gewählte Sprache aus vorhandenen Einstellungen, sonst Startsprache
+const seedT = (k) => DICT[seedLang && DICT[seedLang] ? seedLang : defaultLang()]?.[k] ?? DICT.en[k] ?? k;
 
 const KEY = 'ccc.state.v1';
+export const BACKUP_KEY = 'ccc.backup.pre-gpt-migration';
 const MAX_MESSAGES = 300;
 const MAX_ACTIVITY = 60;
 
@@ -57,17 +62,17 @@ function seed() {
     projects: [
       {
         id: pid,
-        name: 'Erste Schritte',
-        description: 'Beispielprojekt: Persönlichen KI-Assistenten aufbauen. Darf gelöscht werden.',
+        name: seedT('seed.project'),
+        description: seedT('seed.projectDesc'),
         status: 'aktiv',
         created: now,
         updated: now,
       },
     ],
     tasks: [
-      { id: uid(), title: 'CC als App auf dem iPhone installieren', projectId: pid, done: false, priority: 'mittel', due: '', created: now },
-      { id: uid(), title: 'Spracheingabe ausprobieren', projectId: pid, done: false, priority: 'hoch', due: '', created: now },
-      { id: uid(), title: 'CARVIS CORE kennenlernen', projectId: pid, done: true, priority: 'hoch', due: '', created: now },
+      { id: uid(), title: seedT('seed.t1'), projectId: pid, done: false, priority: 'mittel', due: '', created: now },
+      { id: uid(), title: seedT('seed.t2'), projectId: pid, done: false, priority: 'hoch', due: '', created: now },
+      { id: uid(), title: seedT('seed.t3'), projectId: pid, done: true, priority: 'hoch', due: '', created: now },
     ],
     documents: [],
     previews: [],
@@ -77,12 +82,12 @@ function seed() {
     aiLog: [],
     consents: {},
     lastVisit: 0,
-    activity: [{ id: uid(), text: 'CARVIS CORE eingerichtet', icon: 'core', ts: now }],
+    activity: [{ id: uid(), text: seedT('seed.activity'), icon: 'core', ts: now }],
   };
 }
 
 // Übernahme älterer Einstellungen (Beta 1.00, erste Fassung: ein einzelnes LLM)
-function migrate(s) {
+function migrate(s, { gpt = true } = {}) {
   const old = s.settings || {};
   if (old.engine === 'llm' && old.endpoint && !(s.experts || []).length) {
     s.experts = [{
@@ -95,6 +100,29 @@ function migrate(s) {
   ['engine', 'endpoint', 'model'].forEach((k) => delete old[k]);
   // D-053: Versionen vor dem Sprachsystem waren nur deutsch – bestehende Nutzer behalten Deutsch, neue starten auf Englisch
   if (s.settings && !('uiLang' in old)) old.uiLang = 'de';
+  if (gpt) migrateGpt(s);
+  return s;
+}
+
+/** D-066: Der GPT-Arbeitsbereich ist abgeschafft. Jedes Fenster mit Nachrichten wird EINMALIG eine Unterhaltung im Chat
+ *  (Verlauf „Chat“, Titel „GPT · …“). Die Originaldaten (s.gpt) bleiben unverändert als Sicherung erhalten – nichts wird gelöscht. */
+export function migrateGpt(s) {
+  if (!s || s.gptMigrated || !s.gpt || !Array.isArray(s.gpt.panels)) return s;
+  s.chatArchive ||= [];
+  const known = new Set(s.chatArchive.map((c) => c.id));
+  s.gpt.panels.forEach((p, i) => {
+    const msgs = (p?.messages || []).filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string' && m.text);
+    if (!msgs.length) return;
+    const id = `gpt-${p.id || i}`;
+    if (known.has(id)) return;
+    const first = msgs.find((m) => m.role === 'user')?.text || 'GPT';
+    s.chatArchive.push({
+      id, source: 'gpt', ts: msgs[msgs.length - 1].ts || Date.now(), title: `GPT · ${first.split('\n')[0].slice(0, 54)}`,
+      messages: msgs.map((m) => ({ id: m.id || uid(), ts: m.ts || Date.now(), role: m.role, text: m.text, ...(m.model ? { model: m.model } : {}), ...(m.error ? { error: true } : {}) })),
+    });
+  });
+  s.chatArchive.sort((x, y) => (y.ts || 0) - (x.ts || 0));
+  s.gptMigrated = Date.now();
   return s;
 }
 
@@ -102,7 +130,16 @@ function load() {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return seed();
-    const data = migrate(JSON.parse(raw));
+    const parsed = JSON.parse(raw);
+    // D-068: vor der einmaligen GPT→Chat-Migration eine vollständige Sicherung ablegen. Gelingt sie nicht (z. B. Speicher voll),
+    // wird NICHT migriert – die GPT-Daten bleiben unberührt, beim nächsten Start neuer Versuch.
+    const needsGpt = !parsed.gptMigrated && Array.isArray(parsed.gpt?.panels) && parsed.gpt.panels.some((p) => p?.messages?.length);
+    let backedUp = !needsGpt;
+    if (needsGpt) {
+      try { if (!localStorage.getItem(BACKUP_KEY)) localStorage.setItem(BACKUP_KEY, JSON.stringify({ ts: Date.now(), reason: 'gpt-migration', state: raw })); backedUp = true; } catch { backedUp = false; }
+    }
+    const data = migrate(parsed, { gpt: backedUp });
+    seedLang = data.settings?.uiLang || null;
     const base = seed();
     return {
       ...base,

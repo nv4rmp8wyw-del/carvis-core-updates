@@ -1,5 +1,6 @@
 // Agentensystem: Register der Agenten und Ablaufsteuerung (Workflows) mit Vorschau, Bestätigung, Not-Stopp und Protokoll.
 // Ehrlichkeit: Agenten sind hier regelbasierte Module. Nur was tatsächlich läuft, hat den Status „aktiv“.
+import { t, langInfo } from './i18n.js';
 import { store, actions } from './store.js';
 import { agentClient } from './agent-client.js';
 import { wikiSearch } from './ai/research.js';
@@ -12,38 +13,38 @@ const healthStopped = () => health.stopped;
 const voiceReady = () => !!(voice.sttSupported || voice.ttsSupported);
 
 export const STATUS = {
-  aktiv: { label: 'BEREIT', cls: 'tag-ok' },
-  arbeitet: { label: 'ARBEITET', cls: 'tag-warn' },
-  genehmigung: { label: 'WARTET AUF GENEHMIGUNG', cls: 'tag-warn' },
-  fehler: { label: 'FEHLER', cls: 'tag-danger' },
-  modell: { label: 'BRAUCHT KI-MODELL', cls: 'tag-warn' },
-  agent: { label: 'BRAUCHT DESKTOP-AGENT', cls: 'tag-warn' },
-  geplant: { label: 'GEPLANT', cls: 'tag-plan' },
+  aktiv: { get label() { return t('ag.st.aktiv'); }, cls: 'tag-ok' },
+  arbeitet: { get label() { return t('ag.st.arbeitet'); }, cls: 'tag-warn' },
+  genehmigung: { get label() { return t('ag.st.genehmigung'); }, cls: 'tag-warn' },
+  fehler: { get label() { return t('ag.st.fehler'); }, cls: 'tag-danger' },
+  modell: { get label() { return t('ag.st.modell'); }, cls: 'tag-warn' },
+  agent: { get label() { return t('ag.st.agent'); }, cls: 'tag-warn' },
+  geplant: { get label() { return t('ag.st.geplant'); }, cls: 'tag-plan' },
 };
 
 /** Jeder Agent: was er wirklich kann und welchen Status er gerade hat. */
 export const AGENTS = [
-  { id: 'research', name: 'Research Agent', icon: 'globe', desc: 'Recherchiert in der Wikipedia und nennt Quellen. Keine KI-Zusammenfassung ohne Modell.', status: () => (navigator.onLine ? 'aktiv' : 'geplant'), go: '#/gpt/chat' , perm: 'nur lesend (Wikipedia, öffentliche Seiten über den Agenten)', limit: 'Zeitlimit 60 s je Schritt' },
-  { id: 'coding', name: 'Coding Agent', icon: 'code', desc: 'Schreibt und erklärt Code über ein verbundenes KI-Modell (Chat). Ohne Modell nur simulierte Antworten.', status: (s) => (aiOverview(s).available ? 'aktiv' : 'modell'), go: '#/gpt/models' , perm: 'nur Text; Dateien schreiben nur nach Bestätigung', limit: 'ein lokales Modell zur Zeit' },
-  { id: 'computer', name: 'Computer Agent', icon: 'dashboard', desc: 'Systemdaten, Netzwerkdiagnose und freigegebene Ordner über den lokalen Desktop-Agenten.', status: () => (agentClient.connected ? 'aktiv' : 'agent'), go: '#/gpt/computer' , perm: 'Lesen in freigegebenen Ordnern; Änderungen nur nach Vorschau und Freigabe', limit: 'Zeitlimit 60 s je Schritt, Not-Stopp' },
-  { id: 'browser', name: 'Browser Agent', icon: 'globe', desc: 'Webseiten bedienen und Formulare ausfüllen. Noch nicht implementiert.', status: () => 'geplant' , perm: '–', limit: '–' },
-  { id: 'finance', name: 'Finance Agent', icon: 'doc', desc: 'Budget, Sparpotenzial, Szenarien und Risikorechner. Rechnet lokal, gibt keine Anlageempfehlung.', status: () => 'aktiv', go: '#/gpt/finance' , perm: 'rechnet lokal, keine Zahlungen, keine Anlageempfehlung', limit: '–' },
-  { id: 'shopping', name: 'Shopping Agent', icon: 'task', desc: 'Einkaufsliste mit Preisvergleich nach deinen Eingaben und Zielpreis. Automatische Preise sind nicht verfügbar.', status: () => 'aktiv', go: '#/gpt/finance' , perm: 'nur deine Eingaben, keine Käufe', limit: '–' },
-  { id: 'productivity', name: 'Productivity Agent', icon: 'project', desc: 'Aufgaben, Projekte, Dokumente und Übersichten.', status: () => 'aktiv', go: '#/gpt/tasks' , perm: 'lokale Projekte/Aufgaben', limit: '–' },
-  { id: 'assistant', name: 'Personal Assistant Agent', icon: 'core', desc: 'Gespräch, Sprache und gemeinsames Gedächtnis. Kalender- und E-Mail-Anbindung sind nicht verbunden.', status: () => 'aktiv', go: '#/carvis' , perm: 'Gespräch und Gedächtnis lokal; Kalender/E-Mail nicht verbunden', limit: '–' },
+  { id: 'research', get name() { return t('ag.research.name'); }, icon: 'globe', get desc() { return t('ag.research.desc'); }, status: () => (navigator.onLine ? 'aktiv' : 'geplant'), go: '#/chat' , get perm() { return t('ag.research.perm'); }, get limit() { return t('ag.research.limit'); } },
+  { id: 'coding', get name() { return t('ag.coding.name'); }, icon: 'code', get desc() { return t('ag.coding.desc'); }, status: (s) => (aiOverview(s).available ? 'aktiv' : 'modell'), go: '#/models' , get perm() { return t('ag.coding.perm'); }, get limit() { return t('ag.coding.limit'); } },
+  { id: 'computer', get name() { return t('ag.computer.name'); }, icon: 'dashboard', get desc() { return t('ag.computer.desc'); }, status: () => (agentClient.connected ? 'aktiv' : 'agent'), go: '#/computer' , get perm() { return t('ag.computer.perm'); }, get limit() { return t('ag.computer.limit'); } },
+  { id: 'browser', get name() { return t('ag.browser.name'); }, icon: 'globe', get desc() { return t('ag.browser.desc'); }, status: () => 'geplant' , perm: '–', limit: '–' },
+  { id: 'finance', get name() { return t('ag.finance.name'); }, icon: 'doc', get desc() { return t('ag.finance.desc'); }, status: () => 'aktiv', go: '#/finance' , get perm() { return t('ag.finance.perm'); }, limit: '–' },
+  { id: 'shopping', get name() { return t('ag.shopping.name'); }, icon: 'task', get desc() { return t('ag.shopping.desc'); }, status: () => 'aktiv', go: '#/finance' , get perm() { return t('ag.shopping.perm'); }, limit: '–' },
+  { id: 'productivity', get name() { return t('ag.productivity.name'); }, icon: 'project', get desc() { return t('ag.productivity.desc'); }, status: () => 'aktiv', go: '#/tasks' , get perm() { return t('ag.productivity.perm'); }, limit: '–' },
+  { id: 'assistant', get name() { return t('ag.assistant.name'); }, icon: 'core', get desc() { return t('ag.assistant.desc'); }, status: () => 'aktiv', go: '#/carvis' , get perm() { return t('ag.assistant.perm'); }, limit: '–' },
   // 4.1: vorhandene Module als Agenten sichtbar gemacht (keine neue Logik, kein Duplikat): Status aus dem echten Zustand
-  { id: 'diagnose', name: 'Diagnose-Agent', icon: 'reset', desc: 'Self-Healing: erkennt Fehler, repariert sichere bekannte Fälle, prüft danach erneut, stoppt nach 2 Versuchen.', status: () => (healthStopped() ? 'genehmigung' : 'aktiv'), go: '#/gpt/health', perm: 'nur sichere, umkehrbare Maßnahmen automatisch; alles andere mit Freigabe', limit: 'Zeitlimit je Reparatur 10–150 s, höchstens 2 Versuche' },
-  { id: 'modelle', name: 'Modell-Agent', icon: 'llm', desc: 'KI-Verbindungsmanager: findet Ollama und Modelle, wählt passend zur Hardware, bestätigt per echter Testanfrage, weicht bei Fehlern aus.', status: () => (aiPhase() === 'bereit' ? 'aktiv' : aiPhase() === 'kein-ollama' || aiPhase() === 'kein-modell' ? 'modell' : aiPhase() === 'fehler' ? 'fehler' : 'arbeitet'), go: '#/gpt/models', perm: 'Downloads nur nach Zustimmung', limit: 'Testanfrage höchstens 120 s, höchstens 3 Modelle je Prüfung' },
-  { id: 'sprache', name: 'Sprach-Agent', icon: 'mic', desc: 'Spracherkennung und -ausgabe (Browser/Windows, mit Piper und whisper.cpp, falls installiert). Mikrofon nur nach Klick bzw. Zustimmung.', status: () => (voiceReady() ? 'aktiv' : 'geplant'), go: '#/gpt/settings', perm: 'Mikrofon nur auf Klick bzw. im Gesprächsmodus, Status immer sichtbar', limit: 'Aufnahme höchstens 2 min, Erkennung höchstens 120 s' },
-  { id: 'qa', name: 'Quality Assurance Agent', icon: 'preview', desc: 'Prüft Ergebnisse von Abläufen auf Lücken (leer, ohne Quellen, unplausible Zahlen). Regelbasiert.', status: () => 'aktiv' , perm: 'prüft nur, ändert nichts', limit: 'regelbasiert' },
+  { id: 'diagnose', get name() { return t('ag.diagnose.name'); }, icon: 'reset', get desc() { return t('ag.diagnose.desc'); }, status: () => (healthStopped() ? 'genehmigung' : 'aktiv'), go: '#/health', get perm() { return t('ag.diagnose.perm'); }, get limit() { return t('ag.diagnose.limit'); } },
+  { id: 'modelle', get name() { return t('ag.modelle.name'); }, icon: 'llm', get desc() { return t('ag.modelle.desc'); }, status: () => (aiPhase() === 'bereit' ? 'aktiv' : aiPhase() === 'kein-ollama' || aiPhase() === 'kein-modell' ? 'modell' : aiPhase() === 'fehler' ? 'fehler' : 'arbeitet'), go: '#/models', get perm() { return t('ag.modelle.perm'); }, get limit() { return t('ag.modelle.limit'); } },
+  { id: 'sprache', get name() { return t('ag.sprache.name'); }, icon: 'mic', get desc() { return t('ag.sprache.desc'); }, status: () => (voiceReady() ? 'aktiv' : 'geplant'), go: '#/settings', get perm() { return t('ag.sprache.perm'); }, get limit() { return t('ag.sprache.limit'); } },
+  { id: 'qa', get name() { return t('ag.qa.name'); }, icon: 'preview', get desc() { return t('ag.qa.desc'); }, status: () => 'aktiv' , get perm() { return t('ag.qa.perm'); }, get limit() { return t('ag.qa.limit'); } },
 ];
 
 // ---------- Qualitätsprüfung (QA-Agent) ----------
 export function qaCheck(text, { needSources = false, minLen = 40 } = {}) {
   const issues = [];
-  if (!text || text.trim().length < minLen) issues.push('Ergebnis ist leer oder sehr kurz.');
-  if (needSources && !/https?:\/\//.test(text)) issues.push('Keine Quelle (Link) im Ergebnis.');
-  if (/\b(NaN|undefined|null)\b/.test(text)) issues.push('Ergebnis enthält ungültige Werte (NaN/undefined/null).');
+  if (!text || text.trim().length < minLen) issues.push(t('agm.qaShort'));
+  if (needSources && !/https?:\/\//.test(text)) issues.push(t('agm.qaSource'));
+  if (/\b(NaN|undefined|null)\b/.test(text)) issues.push(t('agm.qaInvalid'));
   return { ok: issues.length === 0, issues };
 }
 
@@ -53,24 +54,24 @@ const fmtB = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b /
 export function suggestions(sys, net) {
   const out = [];
   if (sys) {
-    if (sys.cpu?.percent != null && sys.cpu.percent > 85) out.push({ tone: 'warn', text: `CPU-Auslastung ${sys.cpu.percent} %: Prozesse mit hohem Verbrauch schließen oder neu starten.` });
+    if (sys.cpu?.percent != null && sys.cpu.percent > 85) out.push({ tone: 'warn', text: t('agm.cpu', { n: sys.cpu.percent }) });
     if (sys.memory) {
       const free = sys.memory.available / sys.memory.total;
-      if (free < 0.15) out.push({ tone: 'warn', text: `Nur ${Math.round(free * 100)} % RAM frei (${fmtB(sys.memory.available)} von ${fmtB(sys.memory.total)}). Größten Prozess prüfen: ${sys.processes?.[0]?.name || 'unbekannt'}.` });
+      if (free < 0.15) out.push({ tone: 'warn', text: t('agm.ram', { n: Math.round(free * 100), a: fmtB(sys.memory.available), b: fmtB(sys.memory.total), p: sys.processes?.[0]?.name || '–' }) });
     }
     for (const d of sys.disks || []) {
       const free = d.free / d.total;
-      if (free < 0.1) out.push({ tone: 'danger', text: `Auf „${d.path}“ sind nur ${Math.round(free * 100)} % frei (${fmtB(d.free)}). Große Dateien suchen und aufräumen.` });
+      if (free < 0.1) out.push({ tone: 'danger', text: t('agm.disk', { d: d.path, n: Math.round(free * 100), a: fmtB(d.free) }) });
     }
-    if ((sys.autostart || []).length > 10) out.push({ tone: 'info', text: `${sys.autostart.length} Autostart-Einträge. Nicht benötigte Programme im Autostart deaktivieren (das macht CC nicht automatisch).` });
+    if ((sys.autostart || []).length > 10) out.push({ tone: 'info', text: t('agm.autostart', { n: sys.autostart.length }) });
   }
   for (const r of net?.results || []) {
-    if (r.loss > 0) out.push({ tone: 'warn', text: `Verbindung zu ${r.host}: ${r.loss} % fehlgeschlagene Verbindungsversuche. Router/WLAN prüfen, Kabel statt WLAN testen.` });
-    else if (r.medianMs != null && r.medianMs > 150) out.push({ tone: 'warn', text: `Hohe Antwortzeit zu ${r.host}: ${r.medianMs} ms. Router neu starten oder näher an den Router gehen.` });
-    if (r.dnsMs != null && r.dnsMs > 150) out.push({ tone: 'info', text: `Namensauflösung (DNS) für ${r.host} dauert ${r.dnsMs} ms. Ein anderer DNS-Server kann helfen.` });
-    if (r.dnsError) out.push({ tone: 'danger', text: `DNS-Fehler für ${r.host}: ${r.dnsError}` });
+    if (r.loss > 0) out.push({ tone: 'warn', text: t('agm.loss', { h: r.host, n: r.loss }) });
+    else if (r.medianMs != null && r.medianMs > 150) out.push({ tone: 'warn', text: t('agm.slow', { h: r.host, n: r.medianMs }) });
+    if (r.dnsMs != null && r.dnsMs > 150) out.push({ tone: 'info', text: t('agm.dns', { h: r.host, n: r.dnsMs }) });
+    if (r.dnsError) out.push({ tone: 'danger', text: t('agm.dnsErr', { h: r.host, e: r.dnsError }) });
   }
-  if (!out.length) out.push({ tone: 'ok', text: 'Keine Auffälligkeiten in den gemessenen Werten.' });
+  if (!out.length) out.push({ tone: 'ok', text: t('pf.f.ok') });
   return out;
 }
 
@@ -87,88 +88,88 @@ export function requestStop() {
 const logAct = (text, icon = 'bolt') => store.update(() => {}, { text, icon });
 
 function sysText(sys, net) {
-  const L = [`Plattform: ${sys.platform}, ${sys.cores} Kerne`];
+  const L = [t('agm.platform', { p: sys.platform, n: sys.cores })];
   if (sys.cpu?.percent != null) L.push(`CPU: ${sys.cpu.percent} % (${sys.cpu.method})`);
-  if (sys.memory) L.push(`RAM: ${fmtB(sys.memory.total - sys.memory.available)} von ${fmtB(sys.memory.total)} belegt`);
-  for (const d of sys.disks || []) L.push(`Speicher ${d.path}: ${fmtB(d.free)} frei von ${fmtB(d.total)}`);
-  if (sys.processes?.length) L.push('Größte Prozesse: ' + sys.processes.slice(0, 5).map((p) => `${p.name} (${fmtB(p.bytes)})`).join(', '));
-  L.push(`Autostart-Einträge: ${(sys.autostart || []).length}`);
-  for (const r of net?.results || []) L.push(`Netz ${r.host}:${r.port}: ${r.medianMs ?? 'keine Antwort'} ms Median, ${r.loss} % Verlust, DNS ${r.dnsMs ?? '–'} ms`);
+  if (sys.memory) L.push(t('agm.ramUsed', { a: fmtB(sys.memory.total - sys.memory.available), b: fmtB(sys.memory.total) }));
+  for (const d of sys.disks || []) L.push(t('agm.diskLine', { d: d.path, a: fmtB(d.free), b: fmtB(d.total) }));
+  if (sys.processes?.length) L.push(t('agm.procs') + ' ' + sys.processes.slice(0, 5).map((p) => `${p.name} (${fmtB(p.bytes)})`).join(', '));
+  L.push(t('agm.autoLine', { n: (sys.autostart || []).length }));
+  for (const r of net?.results || []) L.push(t('agm.netLine', { h: `${r.host}:${r.port}`, m: r.medianMs ?? '–', l: r.loss, d: r.dnsMs ?? '–' }));
   return L.join('\n');
 }
 
 export const WORKFLOWS = [
   {
     id: 'week',
-    name: 'Wochenübersicht erstellen',
-    desc: 'Sammelt offene Aufgaben und Projekte und legt ein Dokument an. Läuft komplett lokal.',
+    get name() { return t('wf.week.name'); },
+    get desc() { return t('wf.week.desc'); },
     needs: [],
     steps: [
-      { agent: 'productivity', title: 'Offene Aufgaben und Projekte sammeln', run: (c) => {
+      { agent: 'productivity', get title() { return t('wf.week.s1'); }, run: (c) => {
         const s = store.get();
-        const open = s.tasks.filter((t) => !t.done);
-        c.text = `# Wochenübersicht\n\n${open.length} offene Aufgaben in ${s.projects.length} Projekten.\n\n` +
-          s.projects.map((p) => `## ${p.name}\n` + (s.tasks.filter((t) => t.projectId === p.id && !t.done).map((t) => `- [${t.priority}] ${t.title}${t.due ? ` (fällig ${t.due})` : ''}`).join('\n') || '- keine offenen Aufgaben')).join('\n\n');
-        return `${open.length} offene Aufgaben gefunden`;
+        const open = s.tasks.filter((x) => !x.done);
+        c.text = `# ${t('agm.week')}\n\n${t('agm.weekSum', { n: open.length, p: s.projects.length })}\n\n` +
+          s.projects.map((p) => `## ${p.name}\n` + (s.tasks.filter((x) => x.projectId === p.id && !x.done).map((x) => `- [${x.priority}] ${x.title}${x.due ? ` (${t('agm.due', { d: x.due })})` : ''}`).join('\n') || `- ${t('agm.noOpen')}`)).join('\n\n');
+        return t('agm.openFound', { n: open.length });
       } },
-      { agent: 'productivity', title: 'Dokument „Wochenübersicht“ anlegen', run: (c) => { c.doc = actions.addDocument({ title: `Wochenübersicht ${new Date().toLocaleDateString('de-DE')}`, content: c.text }); return 'Dokument angelegt'; } },
-      { agent: 'qa', title: 'Ergebnis prüfen', run: (c) => { const q = qaCheck(c.text); if (!q.ok) throw new Error(q.issues.join(' ')); return 'Prüfung bestanden'; } },
+      { agent: 'productivity', get title() { return t('wf.week.s2'); }, run: (c) => { c.doc = actions.addDocument({ title: `${t('agm.week')} ${new Date().toLocaleDateString(langInfo().speech)}`, content: c.text }); return t('wf.msg.docCreated'); } },
+      { agent: 'qa', get title() { return t('wf.week.s3'); }, run: (c) => { const q = qaCheck(c.text); if (!q.ok) throw new Error(q.issues.join(' ')); return t('wf.msg.checkOk'); } },
     ],
   },
   {
     id: 'research',
-    name: 'Recherche zu einem Thema',
-    desc: 'Sucht in der Wikipedia, legt ein Dokument mit Quellen an. Braucht Internet.',
+    get name() { return t('wf.research.name'); },
+    get desc() { return t('wf.research.desc'); },
     needs: [],
-    params: [{ name: 'thema', label: 'Thema', placeholder: 'z. B. Photovoltaik' }],
+    params: [{ name: 'thema', get label() { return t('wf.research.p.thema'); }, get placeholder() { return t('wf.research.p.themaPh'); } }],
     steps: [
-      { agent: 'research', title: 'Wikipedia durchsuchen', run: async (c) => {
+      { agent: 'research', get title() { return t('wf.research.s1'); }, run: async (c) => {
         const hits = await wikiSearch(c.params.thema, { limit: 3 });
-        if (!hits.length) throw new Error('Keine Treffer gefunden.');
+        if (!hits.length) throw new Error(t('wf.msg.noHits'));
         c.hits = hits;
         return `${hits.length} Treffer`;
       } },
-      { agent: 'productivity', title: 'Dokument mit Quellen anlegen', run: (c) => {
+      { agent: 'productivity', get title() { return t('wf.research.s2'); }, run: (c) => {
         c.text = `# Recherche: ${c.params.thema}\n\n` + c.hits.map((h) => `## ${h.title}\n${h.extract || h.text || ''}\n\nQuelle: ${h.url}`).join('\n\n');
         c.doc = actions.addDocument({ title: `Recherche: ${c.params.thema}`, content: c.text });
-        return 'Dokument angelegt';
+        return t('wf.msg.docCreated');
       } },
-      { agent: 'qa', title: 'Quellen und Inhalt prüfen', run: (c) => { const q = qaCheck(c.text, { needSources: true }); if (!q.ok) throw new Error(q.issues.join(' ')); return 'Prüfung bestanden'; } },
+      { agent: 'qa', get title() { return t('wf.research.s3'); }, run: (c) => { const q = qaCheck(c.text, { needSources: true }); if (!q.ok) throw new Error(q.issues.join(' ')); return t('wf.msg.checkOk'); } },
     ],
   },
   {
     id: 'syscheck',
-    name: 'PC- und Netzwerk-Check',
-    desc: 'Misst CPU, RAM, Speicher, Prozesse, Autostart und Netzwerk über den Desktop-Agenten und legt einen Bericht an.',
+    get name() { return t('wf.syscheck.name'); },
+    get desc() { return t('wf.syscheck.desc'); },
     needs: ['agent'],
     steps: [
-      { agent: 'computer', title: 'Systemdaten lesen', run: async (c) => { c.sys = await agentClient.system(); return `${c.sys.platform}, ${c.sys.cores} Kerne`; } },
-      { agent: 'computer', title: 'Netzwerk messen', run: async (c) => { c.net = await agentClient.net(['1.1.1.1:443', 'github.com:443']); return `${c.net.results.length} Ziele gemessen`; } },
-      { agent: 'productivity', title: 'Bericht als Dokument anlegen', run: (c) => {
+      { agent: 'computer', get title() { return t('wf.syscheck.s1'); }, run: async (c) => { c.sys = await agentClient.system(); return `${c.sys.platform}, ${t('pf.cores', { n: c.sys.cores })}`; } },
+      { agent: 'computer', get title() { return t('wf.syscheck.s2'); }, run: async (c) => { c.net = await agentClient.net(['1.1.1.1:443', 'github.com:443']); return t('agm.targets', { n: c.net.results.length }); } },
+      { agent: 'productivity', get title() { return t('wf.syscheck.s3'); }, run: (c) => {
         const tips = suggestions(c.sys, c.net).map((x) => `- ${x.text}`).join('\n');
-        c.text = `# PC- und Netzwerk-Check\n\n${sysText(c.sys, c.net)}\n\n## Vorschläge (CC ändert nichts am System)\n${tips}`;
-        c.doc = actions.addDocument({ title: `PC-Check ${new Date().toLocaleString('de-DE')}`, content: c.text });
-        return 'Bericht angelegt';
+        c.text = `# ${t('agm.pcCheck')}\n\n${sysText(c.sys, c.net)}\n\n## ${t('agm.tipsHead')}\n${tips}`;
+        c.doc = actions.addDocument({ title: `PC-Check ${new Date().toLocaleString(langInfo().speech)}`, content: c.text });
+        return t('wf.msg.reportCreated');
       } },
-      { agent: 'qa', title: 'Bericht prüfen', run: (c) => { const q = qaCheck(c.text); if (!q.ok) throw new Error(q.issues.join(' ')); return 'Prüfung bestanden'; } },
+      { agent: 'qa', get title() { return t('wf.syscheck.s4'); }, run: (c) => { const q = qaCheck(c.text); if (!q.ok) throw new Error(q.issues.join(' ')); return t('wf.msg.checkOk'); } },
     ],
   },
   {
     id: 'savedoc',
-    name: 'Dokument im Arbeitsordner speichern',
-    desc: 'Speichert ein CCC-Dokument als Textdatei im freigegebenen Ordner. Zeigt vorher eine Vorschau und fragt nach.',
+    get name() { return t('wf.savedoc.name'); },
+    get desc() { return t('wf.savedoc.desc'); },
     needs: ['agent'],
-    params: [{ name: 'dokument', label: 'Dokument', type: 'doc' }, { name: 'datei', label: 'Dateiname', placeholder: 'notiz.txt' }],
+    params: [{ name: 'dokument', get label() { return t('wf.savedoc.p.dokument'); }, type: 'doc' }, { name: 'datei', get label() { return t('wf.savedoc.p.datei'); }, placeholder: 'notiz.txt' }],
     steps: [
-      { agent: 'productivity', title: 'Dokument laden', run: (c) => {
+      { agent: 'productivity', get title() { return t('wf.savedoc.s1'); }, run: (c) => {
         const d = store.get().documents.find((x) => x.id === c.params.dokument);
-        if (!d) throw new Error('Dokument nicht gefunden.');
-        if (!/^[\w .-]{1,80}$/.test(c.params.datei || '') || c.params.datei.startsWith('.')) throw new Error('Dateiname ungültig (nur Buchstaben, Zahlen, Leerzeichen, Punkt, Bindestrich).');
+        if (!d) throw new Error(t('wf.msg.docMissing'));
+        if (!/^[\w .-]{1,80}$/.test(c.params.datei || '') || c.params.datei.startsWith('.')) throw new Error(t('wf.msg.badName'));
         c.text = `${d.title}\n\n${d.content}`;
         return `„${d.title}“ geladen`;
       } },
-      { agent: 'computer', title: 'Speichern vorschlagen', run: async (c) => { c.prop = await agentClient.propose(c.params.datei, c.text); return `Vorschau: ${c.prop.preview.path}`; } },
-      { agent: 'computer', title: 'Datei anlegen (nach Bestätigung)', confirm: (c) => `Der Agent legt diese Datei NEU an (${c.prop.preview.bytes} Bytes):\n${c.prop.preview.path}\nEs wird nichts überschrieben.`, run: async (c) => { await agentClient.confirm(c.prop.id); return 'Datei angelegt'; }, onDeny: async (c) => { await agentClient.cancel(c.prop.id).catch(() => {}); } },
+      { agent: 'computer', get title() { return t('wf.savedoc.s2'); }, run: async (c) => { c.prop = await agentClient.propose(c.params.datei, c.text); return `Vorschau: ${c.prop.preview.path}`; } },
+      { agent: 'computer', get title() { return t('wf.savedoc.s3'); }, confirm: (c) => t('agm.newFile', { b: c.prop.preview.bytes, p: c.prop.preview.path }), run: async (c) => { await agentClient.confirm(c.prop.id); return t('wf.msg.fileCreated'); }, onDeny: async (c) => { await agentClient.cancel(c.prop.id).catch(() => {}); } },
     ],
   },
 ];
@@ -201,7 +202,7 @@ function remember(r, status) {
 
 /** Ablauf einreihen. Gibt die Aufgabe zurück; startet die Abarbeitung, falls nichts läuft. */
 export function enqueue(wf, params, hooks) {
-  if (queue.waiting.length >= MAX_QUEUE) throw new Error(`Warteschlange voll (höchstens ${MAX_QUEUE} Aufgaben).`);
+  if (queue.waiting.length >= MAX_QUEUE) throw new Error(t('agm.queueFull', { n: MAX_QUEUE }));
   const task = { id: Math.random().toString(36).slice(2, 9), wf, params, hooks, status: 'wartet', created: Date.now() };
   queue.waiting.push(task);
   hooks.update?.();
@@ -233,7 +234,7 @@ async function pump() {
   } finally { pumping = false; }
 }
 
-const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(`Zeitüberschreitung nach ${Math.round(ms / 1000)} s (${what})`)), ms))]);
+const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(t('agm.timeout', { s: Math.round(ms / 1000), w: what }))), ms))]);
 
 /** Führt einen Ablauf aus. hooks: { update(), confirm(text) -> Promise<boolean> } */
 export async function runWorkflow(wf, params, hooks, id = Math.random().toString(36).slice(2, 9)) {
@@ -246,7 +247,7 @@ export async function runWorkflow(wf, params, hooks, id = Math.random().toString
   for (let i = 0; i < wf.steps.length; i++) {
     const st = wf.steps[i];
     const row = r.steps[i];
-    if (run.stop) { row.status = 'gestoppt'; r.error = 'Not-Stopp ausgelöst.'; break; }
+    if (run.stop) { row.status = 'gestoppt'; r.error = t('agm.stopped'); break; }
     if (wf.needs.includes('agent') && !agentClient.connected) { row.status = 'fehler'; r.error = 'Desktop-Agent nicht verbunden.'; break; }
     row.status = 'läuft';
     hooks.update();
@@ -256,8 +257,8 @@ export async function runWorkflow(wf, params, hooks, id = Math.random().toString
         hooks.update();
         const ok = await hooks.confirm(st.confirm(ctx));
         row.status = 'läuft';
-        if (!ok) { row.status = 'abgelehnt'; row.msg = 'Von dir abgebrochen'; r.error = 'Abgebrochen. Es wurde nichts verändert.'; await st.onDeny?.(ctx); break; }
-        if (run.stop) { row.status = 'gestoppt'; r.error = 'Not-Stopp ausgelöst.'; break; }
+        if (!ok) { row.status = 'abgelehnt'; row.msg = t('agm.denied'); r.error = t('agm.deniedErr'); await st.onDeny?.(ctx); break; }
+        if (run.stop) { row.status = 'gestoppt'; r.error = t('agm.stopped'); break; }
       }
       row.msg = (await withTimeout(Promise.resolve().then(() => st.run(ctx)), st.timeout || STEP_TIMEOUT_MS, st.title)) || '';
       // Ein während des Schritts ausgelöster Not-Stopp greift vor dem nächsten Schritt (Schleifenanfang).

@@ -4,6 +4,7 @@
 //   'llm'      = echtes Sprachmodell (ein Modell)
 //   'collab'   = mehrere echte Modelle, von CARVIS koordiniert
 //   'demo'     = lokale Demo-Engine mit Vorlagen (SIMULIERT, keine echte KI)
+import { t as tr } from './i18n.js';
 import { VERSION } from './version.js';
 import { previewIntent } from './preview.js';
 import { actions, store, projectProgress } from './store.js';
@@ -14,7 +15,38 @@ import { findSensitive } from './ai/privacy.js';
 import { agentClient } from './agent-client.js';
 
 const norm = (t) => t.toLowerCase().replace(/\s+/g, ' ').trim();
-const strip = (t) => t.replace(/^[\s:„"'»-]+|[\s"'“«.!?]+$/g, '').trim();
+const strip = (t) => t.replace(/^[\s:„"'»«‘-]+|[\s"'“”«».!?’]+$/g, '').trim();
+
+// Lokale Befehle in allen 8 Sprachen (D-064). Erkennung sprachunabhängig, Antwort in der Oberflächensprache (lc.*).
+// Deutsch bleibt Wort für Wort wie bisher; die anderen Sprachen sind bewusst eng gefasst (keine Fehlauslösung).
+const LC = {
+  name: /\b(?:ich heiße|ich heisse|mein name ist|nenn mich|my name is|call me|mi chiamo|il mio nome è|me llamo|mi nombre es|je m'appelle|mon nom est|chamo-me|o meu nome é|meu nome é|me chamo|ik heet|mijn naam is|noem me|nazywam się|mam na imię|mów mi)\s+([A-Za-zÀ-ÿĀ-ž][\wÀ-ÿĀ-ž-]{1,30})/i,
+  remember: /^\s*(?:bitte\s+|please\s+)?(?:merke? dir|merk dir|speichere? (?:dir )?|notiere(?: dir)?|remember|ricorda(?:ti)?|memorizza|recuerda|memoriza|souviens-toi|retiens|lembra-te(?: de)?|lembre-se(?: de)?|onthoud|zapamiętaj)[:,]?\s+(?:dass\s+|that\s+|che\s+|que\s+|dat\s+|że\s+)?(.{3,})$/i,
+  memQuery: /(was weißt du (über|von) mir|was hast du dir gemerkt|zeig(e)? (mir )?(dein|das) gedächtnis|what do you know about me|what have you remembered|show (me )?(your|the) memory|cosa sai di me|qué sabes de mí|que sais-tu de moi|o que sabes (sobre|de) mim|wat weet je (over|van) mij|co o mnie wiesz)/,
+  taskPrefix: /^\s*(?:aufgabe|todo|to-do|task|attività|compito|tarea|tâche|tarefa|taak|zadanie)\s*[:\-]\s*(.+)$/i,
+  taskPhrase: /(?:neue aufgabe|erstelle (?:eine |die )?aufgabe|lege (?:eine )?aufgabe an|füge (?:eine )?aufgabe hinzu|erinnere mich(?: daran)?,?|new task|create (?:a )?task|add (?:a )?task|remind me(?: to)?|nuova attività|crea (?:un'?)?attività|aggiungi (?:un'?)?attività|ricordami di|nueva tarea|crea (?:una )?tarea|añade (?:una )?tarea|recuérdame(?: que)?|nouvelle tâche|crée (?:une )?tâche|ajoute (?:une )?tâche|rappelle-moi de|nova tarefa|cria (?:uma )?tarefa|adiciona (?:uma )?tarefa|lembra-me de|nieuwe taak|maak (?:een )?taak|herinner me eraan om|nowe zadanie|utwórz zadanie|dodaj zadanie|przypomnij mi(?:,? żeby)?)\s*[:\-]?\s*(?:dass |an )?(.{3,})$/i,
+  urgent: /dringend|wichtig|sofort|urgent|important|asap|urgente|importante|subito|urgente|belangrijk|pilne|ważne/i,
+  projectPrefix: /^\s*(?:projekt|project|progetto|proyecto|projet|projeto)\s*[:\-]\s*(.+)$/i,
+  projectPhrase: /(?:neues projekt|erstelle (?:ein |das )?(?:neues )?projekt|lege (?:ein )?(?:neues )?projekt an|new project|create (?:a )?(?:new )?project|nuovo progetto|crea (?:un )?(?:nuovo )?progetto|nuevo proyecto|crea (?:un )?(?:nuevo )?proyecto|nouveau projet|crée (?:un )?(?:nouveau )?projet|novo projeto|cria (?:um )?(?:novo )?projeto|nieuw project|maak (?:een )?(?:nieuw )?project|nowy projekt|utwórz (?:nowy )?projekt)\s*[:\-]?\s*(?:namens |mit dem namen |called |named |chiamato |llamado |nommé |chamado |genaamd |o nazwie )?(.{2,})$/i,
+  viz: /(visualisier|diagramm|chart|grafik|statistik|visuali[sz]e|graph|grafico|gráfico|graphique|grafiek|wykres|wizualizuj|statistic|statistiche|estadística|statistique|estatística|statistiek|statystyk|visualizza|visualiza|visualise|visualiseer)/,
+  listTasks: /((zeig|liste|welche|meine|offene).*(aufgaben|todos)|(show|list|my|open|which).*(tasks|to-?dos)|(mostra|elenca|le mie).*(attività|compiti)|(muestra|lista|mis).*tareas|(montre|affiche|liste|mes).*tâches|(mostra|lista|minhas).*tarefas|(toon|laat|mijn).*taken|(pokaż|lista|moje).*zadania)/,
+  taskWord: /^(aufgaben|tasks|attività|tareas|tâches|tarefas|taken|zadania)$/,
+  listProjects: /((zeig|liste|welche|meine).*projekte|(show|list|my|which).*projects|(mostra|elenca|i miei).*progetti|(muestra|lista|mis).*proyectos|(montre|affiche|liste|mes).*projets|(mostra|lista|meus).*projetos|(toon|laat|mijn).*projecten|(pokaż|lista|moje).*projekty)/,
+  projectWord: /^(projekte|projects|progetti|proyectos|projets|projetos|projecten|projekty)$/,
+  time: /(wie spät|uhrzeit|wieviel uhr|wie viel uhr|what time is it|current time|che ore sono|qué hora es|que hora es|quelle heure est-il|que horas são|hoe laat is het|która godzina)/,
+  date: /(welcher tag|welches datum|datum heute|der wievielte|welchen tag haben|what(?:'s| is) the date|what day is (?:it|today)|today'?s date|che giorno è|qué día es|quel jour sommes-nous|quelle est la date|que dia é hoje|welke dag is het|welke datum|jaki (?:jest )?dziś dzień|jaka jest dzisiaj data)/,
+  calc: /^\s*(?:rechne|berechne|was ist|wieviel ist|wie viel ist|calculate|compute|what is|what's|how much is|calcola|quanto fa|calcula|cuánto es|calcule|combien font|combien fait|quanto é|bereken|hoeveel is|oblicz|ile to)\s+(.+?)\??$/i,
+  clear: /((lösch|leere|entferne).*(verlauf|chat)|(delete|clear|erase).*(history|chat)|(cancella|svuota).*(cronologia|chat)|(borra|elimina).*(historial|chat)|(efface|supprime).*(historique|discussion|chat)|(apaga|limpa).*(histórico|conversa|chat)|(wis|verwijder).*(geschiedenis|chat)|(usuń|wyczyść).*(histori|czat))/,
+  pay: /(überweis|bezahl|zahlung|(?<![a-zäöüß])(ein)?kaufe?n?\b|bestell|trading|aktie|krypto|bitcoin|\borders?\b|\b(pay|payment|wire transfer|purchase|crypto)\b|\bpaga(re|mento)?\b|bonifico|\bpagar\b|transferencia bancaria|\bpayer\b|paiement|virement|pagamento|transferência|\bbetaal|betaling|overmaken|\bzapłać|płatnoś|przelew)/,
+};
+// Navigation: Verb + Ziel in allen Sprachen → interne Ansicht
+const NAV_VERB = /^(?:öffne|zeige?|geh(?:e)? zu|wechsle zu|open|show|go to|switch to|apri|vai a|abre|ve a|ouvre|affiche|va à|abre|vai para|toon|ga naar|otwórz|przejdź do)\s+(?:das |die |den |meine |the |my |il |la |i |le |el |los |las |mis |les |mes |o |a |os |as |de |het |mijn )?(.+)$/;
+const NAV_WORDS = [
+  ['dashboard', /^dashboard$/], ['tasks', /^(aufgaben|tasks|attività|tareas|tâches|tarefas|taken|zadania)$/],
+  ['projects', /^(projekte|projects|progetti|proyectos|projets|projetos|projecten|projekty)$/], ['previews', /^(vorschau\w*|previews?|anteprime|vistas previas|aperçus|pré-visualizações|voorbeelden|podglądy)$/],
+  ['documents', /^(dokument\w*|documents?|documenti|documentos|documenten|dokumenty)$/], ['memory', /^(gedächtnis|memory|memoria|mémoire|memória|geheugen|pamięć)$/],
+  ['settings', /^(einstellung\w*|settings|impostazioni|ajustes|configuración|paramètres|definições|configurações|instellingen|ustawienia)$/], ['ultimate', /^ultimate$/], ['chat', /^(chat|czat)$/],
+];
 
 const RESEARCH_RE = /^\s*(bitte\s+)?(recherchiere|such(e)? (nach|mir)|was ist|was sind|wer ist|wer war|was war|was bedeutet|erkläre mir,? was|erzähl mir (etwas )?über|was weißt du über|informiere mich über)\b/i;
 
@@ -143,83 +175,83 @@ function localCommand(raw) {
   let m;
 
   // Name
-  if ((m = raw.match(/\b(?:ich heiße|ich heisse|mein name ist|nenn mich)\s+([A-Za-zÀ-ÿ][\wÀ-ÿ-]{1,30})/i))) {
+  if ((m = raw.match(LC.name))) {
     const name = m[1].charAt(0).toUpperCase() + m[1].slice(1);
     actions.setSettings({ userName: name });
-    actions.addMemory(`Der Nutzer heißt ${name}.`);
-    return local(`Freut mich, **${name}**. Ich habe mir deinen Namen lokal gemerkt.`, [], { executed: true });
+    actions.addMemory(tr('lc.nameFact', { n: name }));
+    return local(tr('lc.name', { n: name }), [], { executed: true });
   }
 
   // Merken
-  if ((m = raw.match(/^\s*(?:bitte\s+)?(?:merke? dir|merk dir|speichere? (?:dir )?|notiere(?: dir)?)[:,]?\s+(?:dass\s+)?(.{3,})$/i))) {
+  if ((m = raw.match(LC.remember))) {
     const fact = strip(m[1]);
     actions.addMemory(fact.charAt(0).toUpperCase() + fact.slice(1));
-    return local(`Gespeichert im Gedächtnis: „${fact}“. Du kannst es unter **Gedächtnis** ansehen oder löschen.`, [], { executed: true });
+    return local(tr('lc.remembered', { f: fact }), [], { executed: true });
   }
-  if (/(was weißt du (über|von) mir|was hast du dir gemerkt|zeig(e)? (mir )?(dein|das) gedächtnis)/.test(t)) {
-    if (!st.memory.length) return local('Mein Gedächtnis ist noch leer. Sag zum Beispiel: „Merke dir, dass ich Fachinformatiker werde.“');
-    return local('Das habe ich mir lokal gemerkt:', [{ type: 'steps', items: st.memory.slice(0, 12).map((x) => x.text) }]);
+  if (LC.memQuery.test(t)) {
+    if (!st.memory.length) return local(tr('lc.memEmpty'));
+    return local(tr('lc.memList'), [{ type: 'steps', items: st.memory.slice(0, 12).map((x) => x.text) }]);
   }
 
   // Aufgabe anlegen
   if (
-    (m = raw.match(/^\s*(?:aufgabe|todo|to-do)\s*[:\-]\s*(.+)$/i)) ||
-    (m = raw.match(/(?:neue aufgabe|erstelle (?:eine |die )?aufgabe|lege (?:eine )?aufgabe an|füge (?:eine )?aufgabe hinzu|erinnere mich(?: daran)?,?)\s*[:\-]?\s*(?:dass |an )?(.{3,})$/i))
+    (m = raw.match(LC.taskPrefix)) ||
+    (m = raw.match(LC.taskPhrase))
   ) {
     const title = strip(m[1].replace(/\s+an$/i, ''));
     // Nur einem Projekt zuordnen, wenn dessen Name in der Anfrage vorkommt
     const active = st.projects.find((p) => p.name.length > 2 && t.includes(p.name.toLowerCase()));
-    const prio = /dringend|wichtig|sofort/i.test(title) ? 'hoch' : 'mittel';
+    const prio = LC.urgent.test(title) ? 'hoch' : 'mittel';
     const task = actions.addTask({ title: title.charAt(0).toUpperCase() + title.slice(1), projectId: active?.id ?? null, priority: prio });
-    return local(`Aufgabe angelegt: **${task.title}**${active ? ` (Projekt: ${active.name})` : ''}.`, [
-      { type: 'actions', items: [{ label: 'Aufgaben öffnen', act: 'go', payload: '#/gpt/tasks' }] },
+    return local(tr('lc.taskCreated', { t: task.title, p: active ? tr('lc.inProject', { p: active.name }) : '' }), [
+      { type: 'actions', items: [{ label: tr('lc.openTasks'), act: 'go', payload: '#/tasks' }] },
     ], { executed: true });
   }
 
   // Projekt anlegen
   if (
-    (m = raw.match(/^\s*projekt\s*[:\-]\s*(.+)$/i)) ||
-    (m = raw.match(/(?:neues projekt|erstelle (?:ein |das )?(?:neues )?projekt|lege (?:ein )?(?:neues )?projekt an)\s*[:\-]?\s*(?:namens |mit dem namen )?(.{2,})$/i))
+    (m = raw.match(LC.projectPrefix)) ||
+    (m = raw.match(LC.projectPhrase))
   ) {
     const name = strip(m[1].replace(/\s+an$/i, ''));
     const p = actions.addProject({ name: name.charAt(0).toUpperCase() + name.slice(1) });
-    return local(`Projekt **${p.name}** angelegt.`, [{ type: 'actions', items: [{ label: 'Projekte öffnen', act: 'go', payload: '#/gpt/projects' }] }], { executed: true });
+    return local(tr('lc.projectCreated', { p: p.name }), [{ type: 'actions', items: [{ label: tr('lc.openProjects'), act: 'go', payload: '#/projects' }] }], { executed: true });
   }
 
   // Listen (Visualisierungswünsche ausgenommen – die kommen weiter unten)
-  const wantsViz = /(visualisier|diagramm|chart|grafik|statistik)/.test(t);
-  if (!wantsViz && (/(zeig|liste|welche|meine|offene).*(aufgaben|todos)/.test(t) || t === 'aufgaben')) {
+  const wantsViz = LC.viz.test(t);
+  if (!wantsViz && (LC.listTasks.test(t) || LC.taskWord.test(t))) {
     const open = st.tasks.filter((x) => !x.done);
-    return local(open.length ? `Du hast **${open.length}** offene Aufgabe(n):` : 'Keine offenen Aufgaben. Stark!', [
-      { type: 'table', columns: ['Aufgabe', 'Priorität', 'Projekt'], rows: open.slice(0, 15).map((x) => [x.title, x.priority, st.projects.find((p) => p.id === x.projectId)?.name ?? '–']) },
+    return local(open.length ? tr('lc.tasksOpen', { n: open.length }) : tr('lc.noTasks'), [
+      { type: 'table', columns: [tr('lc.colTask'), tr('lc.colPrio'), tr('lc.colProject')], rows: open.slice(0, 15).map((x) => [x.title, x.priority, st.projects.find((p) => p.id === x.projectId)?.name ?? '–']) },
     ]);
   }
-  if (!wantsViz && (/(zeig|liste|welche|meine).*projekte/.test(t) || t === 'projekte')) {
-    return local(`Du hast **${st.projects.length}** Projekt(e):`, [
-      { type: 'table', columns: ['Projekt', 'Status', 'Fortschritt'], rows: st.projects.map((p) => [p.name, p.status, `${projectProgress(p, st.tasks)} %`]) },
+  if (!wantsViz && (LC.listProjects.test(t) || LC.projectWord.test(t))) {
+    return local(tr('lc.projectsCount', { n: st.projects.length }), [
+      { type: 'table', columns: [tr('lc.colProject'), tr('lc.colStatus'), tr('lc.colProgress')], rows: st.projects.map((p) => [p.name, p.status, `${projectProgress(p, st.tasks)} %`]) },
     ]);
   }
 
   // Visualisierung
-  if (/(visualisier|diagramm|chart|grafik|statistik)/.test(t)) {
+  if (wantsViz) {
     const done = st.tasks.filter((x) => x.done).length;
     const blocks = [
-      { type: 'chart', title: 'Projektfortschritt', unit: ' %', max: 100, items: st.projects.map((p) => ({ label: p.name, value: projectProgress(p, st.tasks) })) },
-      { type: 'donut', title: 'Aufgabenstatus', center: String(st.tasks.length), segments: [
-        { label: 'Erledigt', value: done, color: '#22e4ff' },
-        { label: 'Offen', value: st.tasks.length - done, color: '#2f6bff' },
+      { type: 'chart', title: tr('lc.vizProgress'), unit: ' %', max: 100, items: st.projects.map((p) => ({ label: p.name, value: projectProgress(p, st.tasks) })) },
+      { type: 'donut', title: tr('lc.vizTasks'), center: String(st.tasks.length), segments: [
+        { label: tr('lc.vizDone'), value: done, color: '#22e4ff' },
+        { label: tr('lc.vizOpen'), value: st.tasks.length - done, color: '#2f6bff' },
       ] },
     ];
-    actions.addPreview({ title: 'Visualisierung: Projekte & Aufgaben', blocks, source: 'local' });
-    return local('Hier ist die Visualisierung deiner lokalen Daten. Ich habe sie auch unter **Vorschauen** gespeichert.', blocks, { executed: true });
+    actions.addPreview({ title: tr('lc.vizTitle'), blocks, source: 'local' });
+    return local(tr('lc.vizText'), blocks, { executed: true });
   }
 
   // Uhrzeit / Datum
-  if (/(wie spät|uhrzeit|wieviel uhr|wie viel uhr)/.test(t)) return local(`Es ist **${fmtTime(new Date())} Uhr**.`);
-  if (/(welcher tag|welches datum|datum heute|der wievielte|welchen tag haben)/.test(t)) return local(`Heute ist **${fmtDateLong()}**.`);
+  if (LC.time.test(t)) return local(tr('lc.time', { t: fmtTime(new Date()) }));
+  if (LC.date.test(t)) return local(tr('lc.date', { d: fmtDateLong() }));
 
   // Rechnen
-  const expr = (m = raw.match(/^\s*(?:rechne|berechne|was ist|wieviel ist|wie viel ist)\s+(.+?)\??$/i)) ? m[1] : raw;
+  const expr = (m = raw.match(LC.calc)) ? m[1] : raw;
   if (/^[\d\s+\-*/×÷x^().,%]+$/.test(expr) && /\d/.test(expr) && /[+\-*/×÷x^%]/.test(expr)) {
     try {
       const val = evaluate(expr);
@@ -230,40 +262,40 @@ function localCommand(raw) {
   }
 
   // Verlauf löschen – nur mit Bestätigung
-  if (/(lösch|leere|entferne).*(verlauf|chat)/.test(t)) {
-    return local('Soll ich den gesamten Chatverlauf wirklich löschen? Das kann nicht rückgängig gemacht werden.', [
-      { type: 'actions', items: [{ label: 'Verlauf löschen …', act: 'clear-chat', danger: true }] },
+  if (LC.clear.test(t)) {
+    return local(tr('lc.clearAsk'), [
+      { type: 'actions', items: [{ label: tr('lc.clearBtn'), act: 'clear-chat', danger: true }] },
     ]);
   }
 
   // Navigation innerhalb der App (echt)
-  const NAV = { dashboard: 'dashboard', aufgaben: 'tasks', projekte: 'projects', vorschau: 'previews', dokument: 'documents', gedächtnis: 'memory', einstellung: 'settings', ultimate: 'ultimate', chat: 'chat' };
-  if ((m = t.match(/^(?:öffne|zeige?|geh(?:e)? zu|wechsle zu)\s+(?:das |die |den |meine )?(dashboard|aufgaben|projekte|vorschau\w*|dokument\w*|gedächtnis|einstellung\w*|ultimate|chat)$/))) {
-    const key = Object.keys(NAV).find((k) => m[1].startsWith(k));
-    return local(`Ich öffne **${m[1]}**.`, [], { nav: `#/gpt/${NAV[key]}`, executed: true });
+  if ((m = t.match(NAV_VERB))) {
+    const target = m[1].trim();
+    const hit = NAV_WORDS.find(([, re]) => re.test(target));
+    if (hit) return local(tr('lc.opening', { v: target }), [], { nav: `#/${hit[0]}`, executed: true });
   }
 
   // Sicherheitsrelevantes & Ultimate-Funktionen – ehrlich ablehnen
   // Wortgenau: „Handlungsaufforderung“ (enthält „order“) und „verkaufen“ sind keine Zahlungs-/Kaufaufträge.
-  if (/(überweis|bezahl|zahlung|(?<![a-zäöüß])(ein)?kaufe?n?\b|bestell|trading|aktie|krypto|bitcoin|\borders?\b)/.test(t)) {
-    return local('Das kann und werde ich nicht ausführen: CARVIS CORE führt **keine Zahlungen, Käufe oder Trading-Orders** aus. Ich kann dir aber eine Checkliste oder Risikoanalyse dazu erstellen – schreib z. B. „Analysiere die Risiken von …“.', [
-      { type: 'notice', tone: 'warn', text: 'Sicherheitsregel: Keine echten Zahlungen, keine echten Trading-Orders.' },
+  if (LC.pay.test(t)) {
+    return local(tr('lc.noPay'), [
+      { type: 'notice', tone: 'warn', text: tr('lc.noPayNote') },
     ]);
   }
   const ult = ULTIMATE.find((u) => u.re.test(t));
   if (ult) {
-    return local(`**${ult.name}** ist eine geplante Funktion und in CARVIS CORE noch nicht verfügbar. Ich tue nicht so, als hätte ich das erledigt.`, [
-      { type: 'notice', tone: 'info', text: 'Status: GEPLANT – nicht implementiert.' },
+    return local(tr('lc.planned', { n: tr(ult.key) }), [
+      { type: 'notice', tone: 'info', text: tr('lc.plannedNote') },
     ]);
   }
   return null;
 }
 
 const ULTIMATE = [
-  { re: /(e-?mail|mails?\b|postfach|schreib .* an .*@)/, name: 'E-Mail-Verwaltung' },
-  { re: /(termin|kalender|meeting eintragen)/, name: 'Terminverwaltung' },
-  { re: /(öffne|besuche|surf|browser|google nach|im internet)/, name: 'Browserautomatisierung' },
-  { re: /(datei (hochladen|verarbeiten|konvertieren)|pdf (lesen|auswerten))/, name: 'Dateiverarbeitung' },
+  { re: /(e-?mail|mails?\b|postfach|schreib .* an .*@|inbox|posta elettronica|correo|courriel|correio|poczt)/, key: 'lc.pl.email' },
+  { re: /(termin|kalender|meeting eintragen|calendar|appointment|calendario|appuntamento|\bcita\b|rendez-vous|calendrier|agenda|compromisso|afspraak|kalendarz|spotkanie)/, key: 'lc.pl.calendar' },
+  { re: /(öffne|besuche|surf|browser|google nach|im internet|browse the web|on the internet|navigare|navegar|naviguer|przeglądark)/, key: 'lc.pl.browser' },
+  { re: /(datei (hochladen|verarbeiten|konvertieren)|pdf (lesen|auswerten)|(upload|process|convert) (a |the )?file|read (a |the )?pdf)/, key: 'lc.pl.files' },
 ];
 
 function local(text, blocks = [], extra = {}) {
@@ -336,12 +368,12 @@ function demo(raw) {
   const t = norm(raw);
   const name = store.get().settings.userName;
 
-  if (/^(hallo|hi|hey|servus|moin|guten (morgen|tag|abend)|grüß)/.test(t) && t.length < 40)
-    return sim(`Hallo${name ? ` ${name}` : ''}! Ich bin C. Ich kann Aufgaben und Projekte verwalten, Vorgehensweisen strukturieren, Risiken darstellen und Visualisierungen erzeugen. Was steht an?`);
-  if (/^(danke|vielen dank|merci|top|super)/.test(t)) return sim('Gern geschehen. Sag Bescheid, wenn ich noch etwas übernehmen soll.');
-  if (/(wer bist du|was bist du|stell dich vor)/.test(t))
-    return sim('Ich bin **C**, der Kern von **CARVIS CORE** – dein persönlicher Assistent. In CARVIS CORE arbeite ich lokal in deinem Browser. Ich koordiniere mehrere KI-Modelle, sobald welche verbunden sind (GPT-Modus → KI-Modelle). Ohne verbundenes Modell antworte ich mit einer transparenten Demo-Engine.');
-  if (/(hilfe|was kannst du|befehle|funktionen|wie funktionierst du)/.test(t)) return help();
+  if (/^(hallo|hi|hey|servus|moin|guten (morgen|tag|abend)|grüß|hello|good (morning|afternoon|evening)|ciao|buongiorno|buonasera|hola|buenos días|buenas|bonjour|salut|bonsoir|olá|ola|bom dia|boa tarde|goedemorgen|goedemiddag|cześć|dzień dobry|witaj)/.test(t) && t.length < 40)
+    return sim(tr('lc.hello', { n: name ? ` ${name}` : '' }));
+  if (/^(danke|vielen dank|merci|top|super|thanks|thank you|grazie|gracias|obrigad[oa]|dank je|dank u|bedankt|dzięki|dziękuję)/.test(t)) return sim(tr('lc.thanks'));
+  if (/(wer bist du|was bist du|stell dich vor|who are you|what are you|introduce yourself|chi sei|quién eres|qui es-tu|qui êtes-vous|quem és|quem é você|wie ben jij|wie ben je|kim jesteś)/.test(t))
+    return sim(tr('lc.whoami'));
+  if (/(hilfe|was kannst du|befehle|funktionen|wie funktionierst du|\bhelp\b|what can you do|\bcommands\b|aiuto|cosa sai fare|cosa puoi fare|ayuda|qué puedes hacer|\baide\b|que sais-tu faire|que peux-tu faire|ajuda|o que sabes fazer|o que podes fazer|wat kun je|pomoc|co potrafisz|co umiesz)/.test(t)) return help();
 
   const isRisk = /risik/.test(t);
   const isTable = /tabelle|vergleich|gegenüberstell/.test(t);
@@ -377,33 +409,14 @@ function demo(raw) {
     return sim(`**Analyse für:** „${goal}“\nErkannte Kategorie: **${d.name}**. Hier ist eine strukturierte Vorgehensweise${isRisk ? ' mit Risikobewertung' : ''}. Die Vorschau ist gespeichert.`, blocks, { previewId: preview.id });
   }
 
-  return sim(
-    `Ich habe deine Nachricht verstanden, aber die **Demo-Engine** hat dafür keine passende Vorlage – echte freie Antworten brauchen ein verbundenes KI-Modell (GPT-Modus → KI-Modelle, z. B. kostenlos über Ollama).\n\nDas kann ich schon jetzt wirklich:\n- „Aufgabe: …“ oder „Projekt: …“ anlegen\n- „Wie gehe ich bei … vor?“ → Plan mit Risiken\n- „Visualisiere meine Projekte“\n- „Merke dir, dass …“\n- „Rechne 12 * 7“\n- „Was ist ein Schwarzes Loch?“ → echte Wikipedia-Recherche`,
-    [{ type: 'notice', tone: 'sim', text: 'SIMULIERT: Keine echte KI-Verbindung aktiv.' }],
-  );
+  return sim(tr('lc.fallback'), [{ type: 'notice', tone: 'sim', text: tr('lc.simNote') }]);
 }
 
 function help() {
   return {
-    text: 'Das kann C in **CARVIS CORE**:',
+    text: tr('lc.helpTitle'),
     source: 'local',
-    blocks: [
-      {
-        type: 'table',
-        columns: ['Beispiel', 'Was passiert', 'Echt / simuliert'],
-        rows: [
-          ['Aufgabe: Bericht schreiben', 'Legt eine Aufgabe an', 'echt (lokal)'],
-          ['Projekt: Umzug', 'Legt ein Projekt an', 'echt (lokal)'],
-          ['Merke dir, dass …', 'Speichert im Gedächtnis', 'echt (lokal)'],
-          ['Zeige meine Aufgaben', 'Tabelle offener Aufgaben', 'echt (lokal)'],
-          ['Visualisiere meine Projekte', 'Diagramme + Vorschau', 'echt (lokal)'],
-          ['Wie spät ist es? / Rechne 3*7', 'Uhrzeit, Taschenrechner', 'echt (lokal)'],
-          ['Wie gehe ich bei einer Webseite vor?', 'Plan, Risiken, Vorschau', 'simuliert (Vorlagen)'],
-          ['Was ist Photosynthese?', 'Recherche mit Quelle', 'echt (Wikipedia)'],
-          ['Freie Fragen', 'Antwort von KI-Modellen, ggf. mehrere kombiniert', 'echt nur mit verbundenem Modell'],
-        ],
-      },
-    ],
+    blocks: [{ type: 'table', columns: tr('lc.helpCols'), rows: tr('lc.helpRows') }],
   };
 }
 

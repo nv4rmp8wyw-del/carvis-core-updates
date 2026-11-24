@@ -4,10 +4,12 @@
 // Status je Modell (bewusst getrennt, „installiert“ heißt nicht „aktiv“):
 //   verfuegbar     – im Katalog, nicht installiert (Download möglich)
 //   installiert    – liegt in Ollama, aber nicht als Experte verbunden
-//   verbunden      – als Experte eingerichtet und eingeschaltet
+//   eingerichtet   – als Experte eingerichtet und eingeschaltet, aber noch KEINE echte Antwort erhalten
+//   verbunden      – eingeschaltet UND letzte echte Anfrage erfolgreich beantwortet (Inhaber-Vorgabe v1.3)
 //   geladen        – liegt gerade im Arbeits-/Grafikspeicher (Ollama /api/ps)
 //   aktiv          – bearbeitet in diesem Moment eine Anfrage
 //   fehlerhaft     – letzter Aufruf gescheitert
+//   unerreichbar   – eingerichtet, aber die Engine (Ollama) antwortet gerade nicht (v1.3, D-066)
 //   inkompatibel   – zu wenig Arbeitsspeicher für dieses Modell
 import { store, actions } from '../store.js';
 import { ollamaRequest, discoverOllama, makeExpert, activeExperts } from './providers.js';
@@ -89,6 +91,8 @@ export function modelRows({ hw, ollama }) {
   const ram = hw?.ramGB;
   const byName = new Map();
   for (const m of ollama?.installed || []) byName.set(m.name, { name: m.name, label: m.name, size: m.size, installed: true });
+  // Engine aus: eingerichtete Modelle trotzdem zeigen – als „Nicht erreichbar“ statt sie verschwinden zu lassen
+  if (ollama && !ollama.running) for (const e of st.experts) if (e.provider === 'ollama' && e.enabled && !byName.has(e.model)) byName.set(e.model, { name: e.model, label: e.model, size: 0, installed: true });
   for (const c of STARTER) if (!byName.has(c.name)) byName.set(c.name, { name: c.name, label: c.label, size: c.sizeGB * GB, installed: false });
   return [...byName.values()].map((m) => {
     const cat = STARTER.find((c) => c.name === m.name);
@@ -97,9 +101,11 @@ export function modelRows({ hw, ollama }) {
     const tooBig = cat && ram && cat.minRamGB > ram;
     let status;
     if (ex && activeExperts.has(ex.id)) status = 'aktiv';
+    else if (ex && ex.enabled && ollama && !ollama.running) status = 'unerreichbar';
     else if (ex && ex.status === 'error') status = 'fehlerhaft';
     else if (loaded) status = 'geladen';
-    else if (ex && ex.enabled) status = 'verbunden';
+    else if (ex && ex.enabled && ex.status === 'ok') status = 'verbunden';
+    else if (ex && ex.enabled) status = 'eingerichtet';
     else if (m.installed) status = 'installiert';
     else if (tooBig) status = 'inkompatibel';
     else status = 'verfuegbar';
@@ -107,8 +113,8 @@ export function modelRows({ hw, ollama }) {
   });
 }
 
-export const STATUS_LABEL = { verfuegbar: 'Verfügbar', installiert: 'Installiert', verbunden: 'Verbunden', geladen: 'Geladen', aktiv: 'Aktiv', fehlerhaft: 'Fehlerhaft', inkompatibel: 'Nicht kompatibel' };
-export const STATUS_LED = { verfuegbar: 'idle', installiert: 'warn', verbunden: 'ok', geladen: 'ok', aktiv: 'ok', fehlerhaft: 'danger', inkompatibel: 'danger' };
+export const STATUS_LABEL = { verfuegbar: 'Verfügbar', installiert: 'Installiert', eingerichtet: 'Eingerichtet – noch nicht getestet', verbunden: 'Verbunden & geprüft', unerreichbar: 'Nicht erreichbar', geladen: 'Geladen', aktiv: 'Aktiv', fehlerhaft: 'Fehlerhaft', inkompatibel: 'Nicht kompatibel' };
+export const STATUS_LED = { verfuegbar: 'idle', installiert: 'warn', eingerichtet: 'warn', verbunden: 'ok', unerreichbar: 'danger', geladen: 'ok', aktiv: 'ok', fehlerhaft: 'danger', inkompatibel: 'danger' };
 
 /** Lädt ein Modell herunter (Ollama /api/pull, Fortschritt als NDJSON). Nur nach Zustimmung aufrufen. */
 export async function pullModel(name, { onProgress = () => {}, signal } = {}) {

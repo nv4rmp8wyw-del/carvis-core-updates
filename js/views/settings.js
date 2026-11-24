@@ -43,14 +43,14 @@ export default {
         </div>
         <label class="field">${t('set.nameQ')}<input data-set="userName" value="${esc(st.userName)}" maxlength="30" placeholder="${esc(t('set.namePh'))}"></label>
         ${adv(`${sw('reduceMotion', t('set.reduceMotion'))}
-          <button class="btn btn-ghost btn-sm" data-go="#/gpt/design">${t('set.colors')}</button>`)}
+          <button class="btn btn-ghost btn-sm" data-go="#/design">${t('set.colors')}</button>`)}
       </section>
 
       <section class="card" data-sec="ki">
         <header class="card-head"><h2>${icon('core')} ${t('set.ai')}</h2><span class="tag ${ok ? 'tag-ok' : 'tag-warn'}">${ok ? t('set.aiReady', { n: ok }) : t('set.aiNot')}</span></header>
         <div class="row-actions"><button class="btn" data-act="set-model">${esc(t('dash.model', { m: '' }).trim())} <b data-set-model>${esc(modelLabel(s))}</b></button></div>
         <p class="muted small">${t('set.autoHint')}</p>
-        ${adv(`<button class="btn btn-ghost btn-sm" data-go="#/gpt/models">${icon('plug')} ${t('set.manage')}</button>`)}
+        ${adv(`<button class="btn btn-ghost btn-sm" data-go="#/models">${icon('plug')} ${t('set.manage')}</button>`)}
       </section>
 
       <section class="card" data-sec="sprache">
@@ -97,7 +97,7 @@ export default {
       <section class="card" data-sec="updates">
         <header class="card-head"><h2>${icon('update')} ${t('set.updates')}</h2></header>
         <p class="muted small" data-version>${t('set.installed', { v: esc(displayVersion()), kind: window.__TAURI__ ? t('set.winApp') : t('set.browser') })}</p>
-        <div class="row-actions"><button class="btn btn-sm" data-go="#/gpt/update">${t('set.checkUpdates')}</button><button class="btn btn-ghost btn-sm" data-go="#/gpt/health">${t('set.health')}</button></div>
+        <div class="row-actions"><button class="btn btn-sm" data-go="#/update">${t('set.checkUpdates')}</button><button class="btn btn-ghost btn-sm" data-go="#/health">${t('set.health')}</button></div>
       </section>
     </div>`;
   },

@@ -10,17 +10,18 @@ import { publicVersions, allReleasesUrl } from '../downloads.js';
 
 // Belegte Stände (Build → sichtbare Version). Kanal „public“ = öffentlich, „test“ = privat.
 export const HISTORY = [
+  { build: '4.3.0', channel: 'test', date: '2026-11-24', notes: ['vh.v13.nav', 'vh.v13.more', 'vh.v13.ai', 'vh.v13.pc', 'vh.v13.lang'], limits: ['vh.v13.lim1', 'vh.v13.lim2'], tests: 'vh.v13.tests' },
   { build: '4.2.0', channel: 'test', date: '2026-11-16', notes: ['vh.v12.design', 'vh.v12.nav', 'vh.v12.lang', 'vh.v12.ai', 'vh.v12.fix'], limits: ['vh.v12.lim1', 'vh.v12.lim2', 'vh.v12.lim3'], tests: 'vh.v12.tests' },
   { build: '4.1.0', channel: 'test', date: '2026-11-15', notes: ['vh.v11.design', 'vh.v11.ai', 'vh.v11.engines', 'vh.v11.test'], limits: ['vh.v11.lim1'], tests: 'vh.v11.tests' },
   { build: '4.0.0', channel: 'public', date: '2026-11-14', notes: ['vh.v10.first', 'vh.v10.heal', 'vh.v10.ai'], limits: ['vh.v10.lim1'], tests: 'vh.v10.tests' },
 ];
 // Vergleich: Zeilen = Bereich, Werte je Build (Schlüssel)
 const COMPARE = [
-  ['vh.cmp.design', { '4.0.0': 'vh.c.design10', '4.1.0': 'vh.c.design11', '4.2.0': 'vh.c.design12' }],
-  ['vh.cmp.nav', { '4.0.0': 'vh.c.nav10', '4.1.0': 'vh.c.nav10', '4.2.0': 'vh.c.nav12' }],
-  ['vh.cmp.ai', { '4.0.0': 'vh.c.ai10', '4.1.0': 'vh.c.ai11', '4.2.0': 'vh.c.ai12' }],
-  ['vh.cmp.lang', { '4.0.0': 'vh.c.lang10', '4.1.0': 'vh.c.lang10', '4.2.0': 'vh.c.lang12' }],
-  ['vh.cmp.dl', { '4.0.0': 'vh.c.dl10', '4.1.0': 'vh.c.dl11', '4.2.0': 'vh.c.dl11' }],
+  ['vh.cmp.design', { '4.0.0': 'vh.c.design10', '4.1.0': 'vh.c.design11', '4.2.0': 'vh.c.design12', '4.3.0': 'vh.c.design13' }],
+  ['vh.cmp.nav', { '4.0.0': 'vh.c.nav10', '4.1.0': 'vh.c.nav10', '4.2.0': 'vh.c.nav12', '4.3.0': 'vh.c.nav13' }],
+  ['vh.cmp.ai', { '4.0.0': 'vh.c.ai10', '4.1.0': 'vh.c.ai11', '4.2.0': 'vh.c.ai12', '4.3.0': 'vh.c.ai13' }],
+  ['vh.cmp.lang', { '4.0.0': 'vh.c.lang10', '4.1.0': 'vh.c.lang10', '4.2.0': 'vh.c.lang12', '4.3.0': 'vh.c.lang13' }],
+  ['vh.cmp.dl', { '4.0.0': 'vh.c.dl10', '4.1.0': 'vh.c.dl11', '4.2.0': 'vh.c.dl11', '4.3.0': 'vh.c.dl11' }],
 ];
 
 const S = { loaded: false, busy: false, list: [], error: '' };

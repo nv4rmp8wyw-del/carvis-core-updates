@@ -31,7 +31,7 @@ export function modelMenu(anchor, after = () => {}) {
     { label: t('model.auto'), icon: 'core', hint: t('common.recommended'), on: !st.settings.modelChoice || st.settings.modelChoice === 'auto', run: () => { actions.setSettings({ modelChoice: 'auto' }); after(); } },
     { sec: list.length ? t('model.manual') : t('model.noneLocal') },
     ...list.map((e) => ({ label: e.model, icon: 'llm', hint: e.status === 'error' ? t('model.error') : e.status === 'ok' ? t('common.verified') : '', on: st.settings.modelChoice === e.id, run: () => { actions.setSettings({ modelChoice: e.id }); after(); } })),
-    { sec: t('common.more') }, { label: t('model.manage'), icon: 'settings', run: () => (location.hash = '#/gpt/models') },
+    { sec: t('common.more') }, { label: t('model.manage'), icon: 'settings', run: () => (location.hash = '#/models') },
   ], { align: 'end', label: t('model.label') });
 }
 
@@ -78,8 +78,12 @@ function send(ctx) {
   const att = pending.map((a) => `\n\n📎 ${t('chat.attachment')}: ${a.name}${a.cut ? t('chat.cut') : ''}\n${F}\n${a.text}\n${F}`).join('');
   pending = []; paintAttach();
   if (inp) { inp.value = ''; inp.style.height = ''; }
-  ctx.send((text || t('chat.lookAtAtt')) + att);
+  const mode = store.get().settings.chatMode || 'auto';
+  ctx.send((text || t('chat.lookAtAtt')) + att, mode === 'team' ? { collab: 'always' } : mode === 'compare' || mode === 'review' ? { strategy: mode } : undefined);
 }
+// v1.3 (D-066): Antwortmodus im Chat – ersetzt die frühere GPT-Abteilung. Automatisch = CARVIS wählt selbst (Standard).
+const CHAT_MODES = ['auto', 'team', 'compare', 'review'];
+const modeSeg = (cur) => `<div class="seg tk-mode" role="radiogroup" aria-label="${esc(t('chat.modeLabel'))}">${CHAT_MODES.map((m) => `<button type="button" role="radio" aria-checked="${cur === m}" class="${cur === m ? 'on' : ''}" data-act="talk-mode" data-v="${m}" title="${esc(t(`chat.mode.${m}H`))}">${esc(t(`chat.mode.${m}`))}</button>`).join('')}</div>`;
 
 export default {
   id: 'talk',
@@ -99,8 +103,9 @@ export default {
       <section class="tk-main">
         <header class="tk-head"><button class="icon-btn tk-toggle" data-act="talk-side" aria-label="${esc(t('chat.toggleSide'))}" title="${esc(t('chat.toggleSide'))}">${icon('history')}</button><h1 data-talk-title>${esc(currentTitle(st))}</h1>
           <button class="icon-btn" data-act="talk-regen" data-talk-regen aria-label="${esc(t('chat.regen'))}" title="${esc(t('chat.regen'))}" ${st.messages[st.messages.length - 1]?.role === 'assistant' ? '' : 'hidden'}>${icon('reset')}</button>
+          ${modeSeg(st.settings.chatMode || 'auto')}
           <button class="pill" data-act="talk-model" data-talk-model aria-haspopup="menu" title="${esc(t('chat.chooseModel'))}">${icon('core')} ${esc(modelLabel(st))}</button></header>
-        ${ready ? '' : `<div class="notice ${ai.phase === 'fehler' ? 'notice-warn' : 'notice-info'} tk-ai">${esc(PHASE[ai.phase] || '')}${ai.detail ? ` – ${esc(ai.detail)}` : ''} <a href="#/gpt/dashboard" class="link-btn">${esc(t('chat.setupAi'))}</a></div>`}
+        ${ready ? '' : `<div class="notice ${ai.phase === 'fehler' ? 'notice-warn' : 'notice-info'} tk-ai">${esc(PHASE[ai.phase] || '')}${ai.detail ? ` – ${esc(ai.detail)}` : ''} <a href="#/dashboard" class="link-btn">${esc(t('chat.setupAi'))}</a></div>`}
         <div class="tk-feed" id="talk-feed" aria-live="polite"></div>
         <form class="tk-composer" data-talk-form autocomplete="off">
           <div class="tk-att" data-talk-att></div>
@@ -136,6 +141,7 @@ export default {
     if (act === 'talk-open') { actions.openChat(id); paintList(); }
     if (act === 'talk-att-del') { pending.splice(Number(el.dataset.i), 1); paintAttach(); }
     if (act === 'talk-model') modelMenu(el, () => paintList());
+    if (act === 'talk-mode') { actions.setSettings({ chatMode: el.dataset.v }); document.querySelectorAll('.tk-mode button').forEach((b) => { const on = b.dataset.v === el.dataset.v; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }); }
     if (act === 'talk-menu') {
       const st = store.get();
       const title = id === 'current' ? currentTitle(st) : (st.chatArchive || []).find((c) => c.id === id)?.title || t('chat.untitled');

@@ -27,7 +27,7 @@
   <link rel="modulepreload" href="js/sysmon.js">
   <link rel="modulepreload" href="js/views/dashboard.js">
   <link rel="modulepreload" href="js/views/workspace.js">
-  <link rel="modulepreload" href="js/views/gpt.js">
+  <link rel="modulepreload" href="js/views/more.js">
   <link rel="modulepreload" href="js/views/talk.js">
   <link rel="modulepreload" href="js/ai/autoconnect.js">
   <link rel="modulepreload" href="js/views/settings.js">
@@ -51,12 +51,16 @@
       <nav class="tabs" id="tabs" role="tablist" aria-label="Main areas" data-i18n-attr="aria-label:nav.main">
         <span class="tab-ind" aria-hidden="true"></span>
         <a role="tab" data-area="carvis" href="#/carvis" title="CARVIS (Strg+1)">CARVIS</a>
-        <a role="tab" data-area="chat" href="#/gpt/talk" title="Chat (Strg+2)">Chat</a>
-        <a role="tab" data-area="gpt" href="#/gpt/chat" title="GPT (Strg+3)">GPT</a>
-        <a role="tab" data-area="dashboard" href="#/gpt/dashboard" title="Dashboard (Strg+4)">Dashboard</a>
+        <a role="tab" data-area="chat" href="#/chat" title="Chat (Strg+2)">Chat</a>
+        <a role="tab" data-area="dashboard" href="#/dashboard" title="Dashboard (Strg+3)">Dashboard</a>
+        <a role="tab" data-area="more" href="#/more" title="More (Strg+4)">More</a>
       </nav>
+      <div class="nav-hist" aria-label="Navigation">
+        <button class="icon-btn" id="nav-back" data-act="nav-back" disabled aria-label="Back (Alt+Left)" title="Back (Alt+Left)" data-i18n-attr="aria-label:nav.back;title:nav.back"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg></button>
+        <button class="icon-btn" id="nav-fwd" data-act="nav-fwd" disabled aria-label="Forward (Alt+Right)" title="Forward (Alt+Right)" data-i18n-attr="aria-label:nav.forward;title:nav.forward"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg></button>
+      </div>
       <div class="topbar-right">
-        <button class="pill" id="engine-pill" data-go="#/gpt/dashboard" title="AI status" data-i18n-attr="title:nav.aiStatus"></button>
+        <button class="pill" id="engine-pill" data-go="#/dashboard" title="AI status" data-i18n-attr="title:nav.aiStatus"></button>
         <div class="dl-split" id="dl-split" hidden><a class="btn btn-primary btn-sm dl-main" id="dl-main" href="#" data-i18n-attr="title:dl.unsigned"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3h2v9.2l3.3-3.3 1.4 1.4L12 16l-5.7-5.7 1.4-1.4 3.3 3.3V3ZM5 19h14v2H5v-2Z"/></svg><span data-i18n="dl.windows">Download for Windows</span></a><button type="button" class="btn btn-primary btn-sm dl-more" data-act="dl-menu" aria-haspopup="menu" aria-label="More download options" data-i18n-attr="aria-label:dl.more;title:dl.more"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5H7Z"/></svg></button></div>
         <button class="pill lang-pill" id="lang-btn" data-act="lang-menu" aria-haspopup="menu" aria-label="Language" title="Language" data-i18n-attr="aria-label:nav.language;title:nav.language"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm6.9 6h-2.95a15.6 15.6 0 0 0-1.38-3.56A8.03 8.03 0 0 1 18.9 8ZM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96ZM4.26 14a8.2 8.2 0 0 1 0-4h3.38a16.5 16.5 0 0 0 0 4H4.26Zm.82 2h2.95c.32 1.25.78 2.45 1.38 3.56A7.99 7.99 0 0 1 5.08 16Zm2.95-8H5.08a7.99 7.99 0 0 1 4.33-3.56A15.6 15.6 0 0 0 8.03 8ZM12 19.96A14.1 14.1 0 0 1 10.09 16h3.82A14.1 14.1 0 0 1 12 19.96ZM14.34 14H9.66a14.7 14.7 0 0 1 0-4h4.68a14.7 14.7 0 0 1 0 4Zm.25 5.56A15.6 15.6 0 0 0 15.97 16h2.95a8.03 8.03 0 0 1-4.33 3.56ZM16.36 14a16.5 16.5 0 0 0 0-4h3.38a8.2 8.2 0 0 1 0 4h-3.38Z"/></svg><b id="lang-code">EN</b><svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5H7Z"/></svg></button>
         <button class="icon-btn" id="search-btn" data-act="search-open" aria-label="Search (Ctrl+K)" title="Search (Ctrl+K)" data-i18n-attr="aria-label:search.open;title:search.open"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 3a7.5 7.5 0 0 1 5.9 12.1l4.8 4.8-1.4 1.4-4.8-4.8A7.5 7.5 0 1 1 10.5 3Zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11Z"/></svg></button>
@@ -100,8 +104,8 @@
           </div>
         </section>
 
-        <!-- GPT-MODUS -->
-        <section class="mode mode-gpt" id="mode-gpt" aria-label="GPT">
+        <!-- ANSICHTEN (Chat, Dashboard, Mehr …; interner Name „gpt“ nur noch technisch) -->
+        <section class="mode mode-gpt" id="mode-gpt" aria-label="CARVIS CORE">
           <nav class="subnav" id="subnav" aria-label="Sections" hidden></nav>
           <div class="view" id="view" tabindex="-1"></div>
         </section>

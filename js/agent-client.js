@@ -1,5 +1,6 @@
 // Verbindung zum lokalen CARVIS Desktop-Agenten (tools/desktop-agent.py).
 // Der Token liegt nur in sessionStorage (verschwindet beim Schließen des Tabs) und wird nie dauerhaft gespeichert.
+import { translateAgent, agentText } from './agent-i18n.js';
 
 const K = 'ccc.agent.session';
 const DEFAULT_URL = 'http://127.0.0.1:8777';
@@ -27,14 +28,15 @@ async function call(method, path, body, { auth = true, ms = 15000 } = {}) {
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) {
-      const e = new Error(data.error || `HTTP ${r.status}`);
-      e.status = r.status;
+      // v1.3: Agent-Meldungen in der Oberflächensprache (Original bleibt in e.raw für Protokolle)
+      const e = new Error(agentText(data.error) || `HTTP ${r.status}`);
+      e.raw = data.error; e.status = r.status;
       throw e;
     }
-    return data;
+    return translateAgent(data);
   } catch (e) {
     if (e.status) throw e;
-    throw new Error(e.name === 'AbortError' ? 'Zeitüberschreitung' : 'Agent nicht erreichbar. Läuft er? Safari/iPhone blockiert Verbindungen zu lokalen Programmen.');
+    throw new Error(agentText(e.name === 'AbortError' ? 'Zeitüberschreitung' : 'Agent nicht erreichbar. Läuft er? Safari/iPhone blockiert Verbindungen zu lokalen Programmen.'));
   } finally {
     clearTimeout(t);
   }
@@ -106,6 +108,7 @@ export const agentClient = {
   perf: () => call('GET', '/perf', undefined, { ms: 25000 }),
   system: () => call('GET', '/system', undefined, { ms: 20000 }),
   hardware: () => call('GET', '/hardware', undefined, { ms: 15000 }),
+  games: () => call('GET', '/games', undefined, { ms: 20000 }), // v1.3: installierte Spiele (Steam/Epic-Manifeste, nur lesen)
   webFetch: (url) => call('POST', '/web/fetch', { url }, { ms: 40000 }),
   speechStatus: () => call('GET', '/speech/status', undefined, { ms: 45000 }),
   speechRecognize: (wav, lang) => call('POST', '/speech/recognize', { wav, lang }, { ms: 130000 }),

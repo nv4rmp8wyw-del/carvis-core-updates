@@ -42,6 +42,6 @@ export function previewIntent(raw) {
     const to = (raw.match(/[\w.+-]+@[\w-]+\.[\w.-]+/) || [])[0] || '[Empfänger]';
     blocks.splice(2, 0, { type: 'table', title: 'Entwurf (nicht gesendet)', columns: ['Feld', 'Inhalt'], rows: [['An', to], ['Betreff', '[bitte ergänzen]'], ['Text', 'Guten Tag,\n\n[Ihr Anliegen]\n\nFreundliche Grüße']] });
   }
-  blocks.push({ type: 'actions', items: [{ label: 'Aktionen-Center', act: 'go', payload: '#/gpt/ucc' }] });
+  blocks.push({ type: 'actions', items: [{ label: 'Aktionen-Center', act: 'go', payload: '#/ucc' }] });
   return { kind: rule.kind, text: `**${rule.title}** – das ist nur eine Vorschau. Ich habe nichts ausgeführt.`, blocks, source: 'local', preview: true };
 }

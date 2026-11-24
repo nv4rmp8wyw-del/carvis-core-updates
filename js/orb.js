@@ -80,13 +80,19 @@ export class Orb {
   frame(now) {
     this.raf = null;
     if (document.hidden || !this.visible) return;
-    if (now - this.last < 15) { this.raf = requestAnimationFrame(this.frame); return; } // max. ca. 60 FPS
+    // Ruhezustand: langsames „Atmen“ braucht keine 60 Bilder/s – ca. 24 Bilder/s sparen CPU/GPU (QUALITY_METRICS: Leerlauf-CPU).
+    // Aktive Zustände (Zuhören, Denken, Sprechen, Fehler) und Impulse bleiben flüssig.
+    const ruhe = this.state === 'idle' && !this.pulses.length;
+    const minAbstand = ruhe ? 41 : 15;
+    if (now - this.last < minAbstand) { this.raf = requestAnimationFrame(this.frame); return; }
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
     this.update(dt);
     this.draw();
     // Bei reduzierter Bewegung nur wenige Bilder pro Sekunde (Zustandswechsel bleiben sichtbar)
     if (this.reduceMotion) { setTimeout(() => { this.raf ||= requestAnimationFrame(this.frame); }, 250); return; }
+    // Im Ruhezustand bis zum nächsten Bild schlafen statt 60-mal pro Sekunde aufzuwachen
+    if (ruhe) { this.raf = -1; setTimeout(() => { if (this.raf === -1) { this.raf = null; if (!document.hidden && this.visible) this.raf = requestAnimationFrame(this.frame); } }, 30); return; }
     this.raf = requestAnimationFrame(this.frame);
   }
 

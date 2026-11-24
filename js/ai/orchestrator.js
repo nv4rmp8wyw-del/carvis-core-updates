@@ -7,17 +7,20 @@ import { score, agreementMatrix, numberConflicts } from './quality.js';
 import { findSensitive, redactSecrets } from './privacy.js';
 import { wikiSearch, researchTopic } from './research.js';
 import { lastSnapshot } from './modelmanager.js';
-import { lang, langInfo } from '../i18n.js';
+import { lang, langInfo, t as tr } from '../i18n.js';
 
+// v1.3 NEXT GEN: Erkennung in allen 8 Sprachen (vorher nur Deutsch → in anderen Sprachen landete alles bei „Gespräch“).
 const TYPES = [
-  ['code', /\b(code|programm|funktion|javascript|typescript|python|java\b|html|css|sql|api|bug|debug|regex|skript|script|app\b|algorithmus|compiler|git)\b/i],
-  ['planning', /\b(plan|planen|strategie|vorgehen|schritte|architektur|konzept|roadmap|projekt|organisier|struktur)/i],
-  ['reasoning', /\b(warum|wieso|berechne|logik|beweis|wahrscheinlich|vergleich|abwägen|vor- und nachteile|entscheid|analysier|bewerte)/i],
-  ['research', /\b(was ist|was sind|wer ist|wer war|wann|wo liegt|geschichte|fakten|recherch|erkläre|erklär|definition|bedeutet)/i],
-  ['creative', /\b(schreib|gedicht|geschichte erzählen|slogan|idee|ideen|kreativ|text für|formulier|brief|rede|story)/i],
+  ['code', /\b(code|programm|funktion|function|funzione|función|fonction|função|functie|funkcj|javascript|typescript|python|java\b|html|css|sql|api|bug|debug|regex|skript|script|app\b|algorithmus|algorithm|algoritm|compiler|git|programming|programmare|programar|programmer|programmeren|programow)/i],
+  ['planning', /\b(plan|planen|planning|pianific|planific|planej|planuj|strategie|strategy|strategia|estrategia|stratégie|estratégia|vorgehen|schritte|steps|passaggi|pasos|étapes|passos|stappen|kroki|architektur|architecture|architettura|arquitectura|arquitetura|konzept|concept|roadmap|projekt|project|progetto|proyecto|projet|projeto|organisier|organi[sz]|struktur|structure)/i],
+  ['reasoning', /\b(warum|wieso|why|perché|por qué|pourquoi|porquê|por que|waarom|dlaczego|berechne|calculate|calcola|calcula|calcule|bereken|oblicz|logik|logic|logica|lógica|logique|beweis|proof|wahrscheinlich|probab|vergleich|compar|vergelijk|porówn|abwägen|vor- und nachteile|pros and cons|pro e contro|pros y contras|avantages et inconvénients|prós e contras|voor- en nadelen|zalety i wady|entscheid|decide|decid|décid|beslis|zdecyd|analysier|analy[sz]|anali[sz]|bewerte|evaluat|valuta|evalúa|évalue|avalia|beoordeel|oceń)/i],
+  ['research', /\b(was ist|was sind|wer ist|wer war|what is|what are|who is|who was|cos'è|chi è|qué es|quién es|qu'est-ce|qui est|o que é|quem é|wat is|wie is|co to jest|kim jest|wann|when|quando|cuándo|quand|wanneer|kiedy|wo liegt|where is|dove si trova|dónde está|où se trouve|onde fica|waar ligt|gdzie leży|geschichte|history|storia|historia|histoire|história|geschiedenis|fakten|facts|fatti|hechos|faits|factos|feiten|fakty|recherch|research|ricerca|investiga|onderzoe|bada|erkläre|erklär|explain|spiega|explica|explique|leg uit|wyjaśnij|definition|definizione|definición|définition|definição|definitie|definicja|bedeutet|means|significa|signifie|betekent|oznacza)/i],
+  ['creative', /\b(schreib|write|scrivi|escribe|écris|escreve|schrijf|napisz|gedicht|poem|poesia|poema|poème|gedicht|wiersz|geschichte erzählen|tell a story|racconta|cuenta una historia|raconte|conta uma história|vertel een verhaal|opowiedz|slogan|idee|ideen|ideas|idée|ideias|pomysł|kreativ|creative|creativ|créati|criativ|kreatyw|text für|formulier|formulate|brief|letter|lettera|carta|lettre|list\b|rede|speech|discorso|discurso|discours|toespraak|przemówienie|story)/i],
 ];
 
 export const TYPE_LABEL = { code: 'Programmierung', planning: 'Planung', reasoning: 'Analyse/Logik', research: 'Wissen/Recherche', creative: 'Kreativ/Text', chat: 'Gespräch' };
+/** Aufgabentyp in der Oberflächensprache (TYPE_LABEL bleibt deutsch für Protokolle). */
+export const typeLabel = (type) => { const k = `or.type.${type}`; const v = tr(k); return v === k ? TYPE_LABEL[type] : v; };
 
 /** 1) Anfrage verstehen: Typ und Komplexität. */
 export function analyze(text) {
@@ -25,10 +28,10 @@ export function analyze(text) {
   const found = TYPES.filter(([, re]) => re.test(text)).map(([t]) => t);
   const type = found[0] || 'chat';
   const reasons = [];
-  if (words > 25) reasons.push(`${words} Wörter`);
-  if (/\b(entwickle|architektur|analysiere|vergleiche|strategie|konzept|professionell|ausführlich|detailliert|bewerte|optimiere)/i.test(text)) reasons.push('anspruchsvolle Aufgabe');
-  if ((text.match(/\?/g) || []).length >= 2) reasons.push('mehrere Fragen');
-  if (found.length >= 2) reasons.push(`mehrere Bereiche (${found.map((t) => TYPE_LABEL[t]).join(', ')})`);
+  if (words > 25) reasons.push(tr('or.r.words', { n: words }));
+  if (/\b(entwickle|architektur|analysiere|vergleiche|strategie|konzept|professionell|ausführlich|detailliert|bewerte|optimiere|develop|architect|analy[sz]e|compare|strategy|concept|professional|detailed|in depth|evaluate|optimi[sz]e|svilupp|analizz|confront|dettagliat|ottimizz|desarroll|analiza|detallad|optimiza|dévelop|analyse|détaill|optimise|desenvolv|analisa|detalhad|otimiz|ontwikkel|analyseer|vergelijk|gedetailleerd|optimaliseer|opracuj|przeanalizuj|porównaj|szczegółow|zoptymalizuj)/i.test(text)) reasons.push(tr('or.r.demanding'));
+  if ((text.match(/\?/g) || []).length >= 2) reasons.push(tr('or.r.questions'));
+  if (found.length >= 2) reasons.push(tr('or.r.areas', { a: found.map((t) => typeLabel(t)).join(', ') }));
   return { type, types: found, complex: reasons.length > 0, reasons, words };
 }
 
@@ -40,6 +43,8 @@ export function routeHints() {
     ramGB: snap.hw?.ramGB || null,
     loaded: new Set((snap.ollama?.loaded || []).map((m) => m.name)),
     sizes: new Map((snap.ollama?.installed || []).map((m) => [m.name, (m.size || 0) / GB])),
+    // Engine gerade nicht erreichbar (letzter Modellmanager-Stand): deren Modelle nur noch als letzte Wahl
+    ollamaDown: !!(snap.ollama && snap.ollama.running === false),
   };
 }
 
@@ -51,34 +56,54 @@ export function route(task, experts, settings, mode = 'gpt', hints = routeHints(
   // Gratis-Kontingente und kostenpflichtige Proxy-Anbieter niemals stillschweigend aufrufen.
   const usable = experts.filter((e) => e.enabled && e.local === true && e.cost === 'free');
   const avgSecs = (e) => (e.stats?.ok ? e.stats.msSum / e.stats.ok / 1000 : 0);
+  const down = (e) => hints.ollamaDown && e.provider === 'ollama';
   const ranked = usable
     .map((e) => ({
       e,
       fit: suitability(e, task.type)
         - (e.status === 'error' ? 0.25 : 0)
+        // v1.3: Verfügbarkeit – echt geprüfte Modelle vor ungetesteten, Modelle einer ausgefallenen Engine ganz hinten
+        + (e.status === 'ok' ? 0.1 : -0.05)
+        - (down(e) ? 1 : 0)
         + (e.local ? 0.02 : 0)
         // Im Sprachmodus zählt Tempo: langsame Denk-Modelle und gemessen langsame Modelle nachrangig
         - (mode === 'carvis' && SLOW_THINKERS.test(e.model) ? 0.3 : 0)
         - (mode === 'carvis' && avgSecs(e) > 20 ? 0.1 : 0)
+        // v1.3: auch im Chat gemessen sehr langsame Modelle leicht nachrangig (Antwortlatenz)
+        - (mode !== 'carvis' && avgSecs(e) > 45 ? 0.05 : 0)
         // 4.1 Hardware: bereits geladenes Modell bevorzugen (kein Umladen), zu große Modelle für den RAM meiden
         + (hints.loaded.has(e.model) ? 0.05 : 0)
         - (hints.ramGB && hints.sizes.get(e.model) > hints.ramGB * 0.6 ? 0.3 : 0),
     }))
     .sort((a, b) => b.fit - a.fit);
+  // Nachvollziehbare Gründe je Modell (für den Koordinationsbericht, übersetzt)
+  const reasonsOf = (e) => {
+    const r = [tr('or.m.fit', { t: typeLabel(task.type), n: Math.round(suitability(e, task.type) * 100) })];
+    if (e.status === 'ok') r.push(tr('or.m.verified'));
+    else if (e.status === 'error') r.push(tr('or.m.lastError'));
+    else r.push(tr('or.m.untested'));
+    if (e.stats?.ok >= 3) r.push(tr('or.m.quality', { n: Math.round(e.stats.scoreSum / e.stats.ok) }));
+    if (avgSecs(e)) r.push(tr('or.m.speed', { s: avgSecs(e).toFixed(1) }));
+    if (hints.loaded.has(e.model)) r.push(tr('or.m.loaded'));
+    if (down(e)) r.push(tr('or.m.down'));
+    r.push(tr('or.m.localFree'));
+    return r;
+  };
+  ranked.forEach((x) => { x.reasons = reasonsOf(x.e); });
   // 4.1 „Modell: Automatisch“ bevorzugt das zuletzt per echtem Testprompt bestätigte Modell (stabil, schnell);
   // manuelle Wahl gilt für Einzelantworten, solange das Modell nutzbar ist.
   const verified = settings.aiAuto?.verifiedAt ? settings.aiAuto.model : '';
   if (verified) ranked.forEach((r) => { if (r.e.model === verified && r.e.status !== 'error') r.fit += 0.15; });
   ranked.sort((a, b) => b.fit - a.fit);
   const manual = settings.modelChoice && settings.modelChoice !== 'auto' ? ranked.find((r) => r.e.id === settings.modelChoice) : null;
-  if (manual && settings.collab !== 'always' && !(settings.collab === 'auto' && task.complex)) return { selected: [manual.e], ranked, why: 'manuell gewähltes Modell' };
+  if (manual && settings.collab !== 'always' && !(settings.collab === 'auto' && task.complex)) return { selected: [manual.e], ranked, why: tr('or.why.manual') };
   let n = 1;
-  let why = 'einfache Anfrage → ein Modell genügt';
-  if (settings.collab === 'always') { n = settings.maxExperts; why = 'Zusammenarbeit immer aktiv'; }
-  else if (settings.collab === 'auto' && task.complex) { n = settings.maxExperts; why = `komplexe Anfrage (${task.reasons.join(', ')}) → mehrere Modelle`; }
-  else if (settings.collab === 'never') why = 'Zusammenarbeit ausgeschaltet';
+  let why = tr('or.why.simple');
+  if (settings.collab === 'always') { n = settings.maxExperts; why = tr('or.why.always'); }
+  else if (settings.collab === 'auto' && task.complex) { n = settings.maxExperts; why = tr('or.why.complex', { r: task.reasons.join(', ') }); }
+  else if (settings.collab === 'never') why = tr('or.why.never');
   n = Math.max(1, Math.min(n, ranked.length));
-  if (n > 1 && ranked.length < 2) why += ' – aber nur ein Modell verfügbar';
+  if (n > 1 && ranked.length < 2) why += tr('or.why.onlyOne');
   return { selected: ranked.slice(0, n).map((r) => r.e), ranked, why };
 }
 
@@ -132,9 +157,9 @@ export async function orchestrate(text, { mode = 'gpt', confirm, onStage = () =>
   // GPT-Modus „Team“: Zusammenarbeit für diese eine Anfrage erzwingen (ohne die Einstellung zu ändern)
   const s = collab ? { ...st.settings, collab, maxExperts: Math.max(2, st.settings.maxExperts || 2) } : st.settings;
   const task = analyze(text);
-  onStage(`Analysiere: ${TYPE_LABEL[task.type]}${task.complex ? ' · komplex' : ''}`);
+  onStage(tr('or.st.analyze', { t: typeLabel(task.type) }) + (task.complex ? tr('or.st.complex') : ''));
 
-  let { selected, why } = route(task, st.experts, s, mode);
+  let { selected, why, ranked } = route(task, st.experts, s, mode);
   if (!selected.length) return null;
 
   // Datenschutz: externe (nicht lokale) Modelle nur mit Zustimmung
@@ -167,7 +192,7 @@ export async function orchestrate(text, { mode = 'gpt', confirm, onStage = () =>
   let sources = [];
   if (task.type === 'research' && s.allowResearch && !findSensitive(text).length) {
     const topic = researchTopic(text);
-    onStage(`Recherchiere „${topic}“ (Wikipedia) …`);
+    onStage(tr('or.st.research', { q: topic }));
     try {
       sources = await wikiSearch(topic, { limit: 2 });
       actions.logAI({ target: 'Wikipedia', model: 'Suche', chars: topic.length, ms: 0, status: 'ok', note: topic });
@@ -194,17 +219,17 @@ export async function orchestrate(text, { mode = 'gpt', confirm, onStage = () =>
   // weil mehrere gleichzeitig laufende lokale Modelle den Arbeitsspeicher überlasten
   // (gemessen: M2 Pro/32 GB, 3 Modelle parallel → nur 2–4 Token/s).
   const cold = selected.some((e) => e.local && !e.stats?.ok);
-  const coldNote = cold ? ' – beim ersten Mal muss ein Modell geladen werden, das kann einige Minuten dauern' : '';
+  const coldNote = cold ? tr('or.st.cold') : '';
   const locals = selected.filter((e) => e.local);
   const sequential = s.localSequential !== false && locals.length > 1;
-  onStage((selected.length > 1 ? `Frage ${selected.length} Modelle ${sequential ? 'nacheinander' : 'parallel'}: ${selected.map((e) => e.label).join(', ')}` : `Frage ${selected[0].label} …`) + coldNote);
+  onStage((selected.length > 1 ? tr(sequential ? 'or.st.askSeq' : 'or.st.askPar', { n: selected.length, m: selected.map((e) => e.label).join(', ') }) : tr('or.st.askOne', { m: selected[0].label })) + coldNote);
   const resultOf = new Map();
   // Streaming nur, wenn genau ein Modell antwortet (sonst wird erst verglichen und zusammengeführt)
   const call = (ex) => callExpert(ex, buildMessages(ex), s, { signal, onToken: selected.length === 1 ? onToken : undefined }).then((v) => ({ status: 'fulfilled', value: v }), (e) => ({ status: 'rejected', reason: e }));
   const externalRuns = Promise.all(selected.filter((e) => !e.local || !sequential).map(async (ex) => resultOf.set(ex, await call(ex))));
   if (sequential) {
     for (const [i, ex] of locals.entries()) {
-      onStage(`Frage ${ex.label} (${i + 1}/${locals.length} lokal)${!ex.stats?.ok ? coldNote : ''}`);
+      onStage(tr('or.st.askLocal', { m: ex.label, i: i + 1, n: locals.length }) + (!ex.stats?.ok ? coldNote : ''));
       resultOf.set(ex, await call(ex));
     }
   }
@@ -225,7 +250,7 @@ export async function orchestrate(text, { mode = 'gpt', confirm, onStage = () =>
   }
 
   // 5–7) Bewerten & vergleichen
-  onStage(good.length > 1 ? 'Vergleiche und bewerte Antworten …' : 'Prüfe Antwort …');
+  onStage(good.length > 1 ? tr('or.st.compare') : tr('or.st.check'));
   good.forEach((r) => (r.q = score(r.content, text, task, good.filter((o) => o !== r).map((o) => o.content))));
   const matrix = agreementMatrix(good.map((r) => r.content));
   const disputedNumbers = good.length > 1 ? numberConflicts(good.map((r) => r.content)) : [];
@@ -238,10 +263,10 @@ export async function orchestrate(text, { mode = 'gpt', confirm, onStage = () =>
   let judge = null;
   let contradictions = [];
   let uncertainties = [];
-  let method = good.length > 1 ? 'beste Einzelantwort (höchste Bewertung)' : 'Einzelmodell';
+  let method = good.length > 1 ? tr('or.mt.best') : tr('or.mt.single');
   if (good.length > 1 && s.synthesize) {
     const j = ranking[0].ex; // bestbewertetes Modell führt zusammen
-    onStage(`Führe Ergebnisse zusammen (${j.label}) …`);
+    onStage(tr('or.st.merge', { m: j.label }));
     const prompt = `Frage des Nutzers:\n${text}\n\n${good.map((r) => `--- Antwort ${r.letter} ---\n${r.content}`).join('\n\n')}`;
     try {
       const out = await callExpert(j, [{ role: 'system', content: JUDGE_SYSTEM + `\n${answerLanguage()}` + (mode === 'carvis' ? '\nDie Antwort wird vorgelesen: höchstens 4 Sätze.' : '') }, { role: 'user', content: j.local || s.shareMemoryExternal ? prompt : redactSecrets(prompt) }], s);
@@ -252,11 +277,11 @@ export async function orchestrate(text, { mode = 'gpt', confirm, onStage = () =>
         contradictions = p.contradictions;
         uncertainties = p.uncertainties;
         judge = { label: j.label, ms: out.ms, best: p.best };
-        method = `zusammengeführt von ${j.label}`;
+        method = tr('or.mt.merged', { m: j.label });
       }
     } catch (e) {
       actions.logAI({ target: j.local ? `lokal · ${j.provider}` : `extern · ${j.vendorKey}`, model: j.model, chars: prompt.length, ms: 0, status: 'error', note: `Zusammenführung: ${e.message}` });
-      method = `beste Einzelantwort (Zusammenführung fehlgeschlagen: ${e.message})`;
+      method = tr('or.mt.mergeFail', { e: e.message });
     }
   }
 
@@ -266,7 +291,7 @@ export async function orchestrate(text, { mode = 'gpt', confirm, onStage = () =>
   const lowAgreement = good.length > 1 && matrix.mean < 0.25;
   const coord = {
     type: 'coord',
-    task: { type: TYPE_LABEL[task.type], complex: task.complex },
+    task: { type: typeLabel(task.type), complex: task.complex },
     why,
     method,
     agreement: good.length > 1 ? Math.round(matrix.mean * 100) : null,
@@ -287,6 +312,7 @@ export async function orchestrate(text, { mode = 'gpt', confirm, onStage = () =>
       parts: r.q?.parts,
       flags: r.q?.flags || [],
       best: r === ranking[0],
+      reasons: ranked?.find((x) => x.e.id === r.ex.id)?.reasons || [],
     })),
   };
   const models = good.map((r) => r.ex.label);

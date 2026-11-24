@@ -53,26 +53,26 @@ function sources() {
   const add = (group, items) => items.forEach((x) => out.push({ group, ...x }));
   add('areas', (ctxRef?.views?.() || []).map((v) => ({ title: v.title, icon: v.icon, run: go(v.href) })));
   add('commands', [
-    { title: t('search.cmdNewChat'), icon: 'plus', run: () => { actions.newChat(); location.hash = '#/gpt/talk'; } },
+    { title: t('search.cmdNewChat'), icon: 'plus', run: () => { actions.newChat(); location.hash = '#/chat'; } },
     { title: t('search.cmdTheme'), icon: 'sun', run: () => ctxRef?.toggleTheme?.() },
     { title: t('search.cmdLanguage'), icon: 'globe', run: () => document.querySelector('#lang-btn')?.click() },
-    { title: t('search.cmdConnectAi'), icon: 'core', run: () => { location.hash = '#/gpt/dashboard'; ctxRef?.connectAi?.(); } },
-    { title: t('search.cmdCheck'), icon: 'reset', run: go('#/gpt/health') },
-    { title: t('search.cmdUpdates'), icon: 'update', run: go('#/gpt/update') },
+    { title: t('search.cmdConnectAi'), icon: 'core', run: () => { location.hash = '#/dashboard'; ctxRef?.connectAi?.(); } },
+    { title: t('search.cmdCheck'), icon: 'reset', run: go('#/health') },
+    { title: t('search.cmdUpdates'), icon: 'update', run: go('#/update') },
     { title: t('search.cmdTalk'), icon: 'mic', run: () => { location.hash = '#/carvis'; setTimeout(() => document.querySelector('[data-act="mic"]')?.click(), 250); } },
   ]);
   const chats = [...(s.messages.length ? [{ id: 'current', title: s.chatTitle || s.messages.find((m) => m.role === 'user')?.text || t('chat.untitled'), messages: s.messages }] : []), ...(s.chatArchive || [])];
-  add('chats', chats.map((c) => ({ title: String(c.title || t('chat.untitled')).split('\n')[0].slice(0, 80), icon: 'chat', run: () => { if (c.id !== 'current') actions.openChat(c.id); location.hash = '#/gpt/talk'; } })));
-  chats.forEach((c) => (c.messages || []).forEach((m) => out.push({ group: 'messages', title: String(m.text || '').replace(/\s+/g, ' ').slice(0, 120), sub: c.title, icon: m.role === 'user' ? 'chat' : 'core', run: () => { if (c.id !== 'current') actions.openChat(c.id); location.hash = '#/gpt/talk'; }, deep: true })));
-  add('projects', (s.projects || []).map((p) => ({ title: p.name, sub: p.description, icon: 'project', run: go('#/gpt/projects') })));
-  add('tasks', (s.tasks || []).map((x) => ({ title: x.title, sub: x.done ? '✓' : '', icon: 'task', run: go('#/gpt/tasks') })));
-  add('documents', (s.documents || []).map((d) => ({ title: d.title, icon: 'doc', run: go('#/gpt/documents') })));
-  add('memory', (s.memory || []).map((m) => ({ title: m.text || m.fact || '', icon: 'memory', run: go('#/gpt/memory') })));
-  add('models', (s.experts || []).map((e) => ({ title: e.label || e.model, sub: e.status === 'ok' ? t('common.verified') : '', icon: 'llm', run: go('#/gpt/models') })));
-  add('agents', (ctxRef?.agents?.() || []).map((a) => ({ title: a.name, sub: a.desc, icon: a.icon || 'agent', run: go(a.go || '#/gpt/agents') })));
+  add('chats', chats.map((c) => ({ title: String(c.title || t('chat.untitled')).split('\n')[0].slice(0, 80), icon: 'chat', run: () => { if (c.id !== 'current') actions.openChat(c.id); location.hash = '#/chat'; } })));
+  chats.forEach((c) => (c.messages || []).forEach((m) => out.push({ group: 'messages', title: String(m.text || '').replace(/\s+/g, ' ').slice(0, 120), sub: c.title, icon: m.role === 'user' ? 'chat' : 'core', run: () => { if (c.id !== 'current') actions.openChat(c.id); location.hash = '#/chat'; }, deep: true })));
+  add('projects', (s.projects || []).map((p) => ({ title: p.name, sub: p.description, icon: 'project', run: go('#/projects') })));
+  add('tasks', (s.tasks || []).map((x) => ({ title: x.title, sub: x.done ? '✓' : '', icon: 'task', run: go('#/tasks') })));
+  add('documents', (s.documents || []).map((d) => ({ title: d.title, icon: 'doc', run: go('#/documents') })));
+  add('memory', (s.memory || []).map((m) => ({ title: m.text || m.fact || '', icon: 'memory', run: go('#/memory') })));
+  add('models', (s.experts || []).map((e) => ({ title: e.label || e.model, sub: e.status === 'ok' ? t('common.verified') : '', icon: 'llm', run: go('#/models') })));
+  add('agents', (ctxRef?.agents?.() || []).map((a) => ({ title: a.name, sub: a.desc, icon: a.icon || 'agent', run: go(a.go || '#/agents') })));
   add('settings', ['set.look', 'set.ai', 'set.speech', 'set.uiLang', 'set.privacy', 'set.updates', 'set.readAloud', 'set.conv', 'set.voice', 'set.greet']
-    .map((k) => ({ title: t(k), icon: 'settings', run: go('#/gpt/settings') })));
-  add('activity', (s.activity || []).slice(0, 50).map((a) => ({ title: a.text, icon: 'history', run: go('#/gpt/dashboard') })));
+    .map((k) => ({ title: t(k), icon: 'settings', run: go('#/settings') })));
+  add('activity', (s.activity || []).slice(0, 50).map((a) => ({ title: a.text, icon: 'history', run: go('#/dashboard') })));
   return out;
 }
 

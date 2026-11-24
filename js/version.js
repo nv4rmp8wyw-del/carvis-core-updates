@@ -4,7 +4,7 @@
 // - Die PRODUKTVERSION ist nur die Anzeige für Menschen und wird daraus abgeleitet:
 //   Build 4.x.y = CARVIS CORE v1.x.y  (4.0.0 = v1.0.0 STABLE, 4.1.0 = v1.1.0 TEST, 5.0.0 = v2.0.0 …).
 //   Builds vor 4.0.0 (3.x) behalten ihre damalige Bezeichnung.
-export const VERSION = '4.2.0';
+export const VERSION = '4.3.0';
 export const PRODUCT = 'CARVIS CORE';
 export const REPO = 'nv4rmp8wyw-del/carvis-core-c';
 // Nur geprüfte Installationsdateien öffentlich; dieser Quellcode bleibt privat.
@@ -29,7 +29,7 @@ export const PRODUCT_VERSION = productVersion();
 // ---- Sichtbare Versionsangabe (D-051): EINE Funktion für alle Anzeigen in der Oberfläche ----
 // Höchste öffentlich freigegebene Build-Version. Muss genau dem Eintrag in .github/release-freigabe.txt entsprechen
 // (geprüft von tools/test-version.py). Wird nur zusammen mit der Freigabe durch den Inhaber geändert.
-export const RELEASED = '4.2.0';
+export const RELEASED = '4.3.0';
 const core = (v) => (/^v?(\d+)\.(\d+)\.(\d+)/.exec(String(v || '')) || []).slice(1, 4).map(Number);
 const cmpCore = (a, b) => { const x = core(a), y = core(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
 /** Ist diese Build-Version öffentlich freigegeben? Testbuilds (-test.N) und alles über RELEASED sind TEST. */

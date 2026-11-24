@@ -80,9 +80,9 @@ function aiCard(s) {
   else if (ai.phase === 'idle') action = `<button class="btn btn-primary btn-sm" data-act="ai-connect">${icon('core')} ${esc(t('ai.connect'))}</button>`;
   const progress = ai.phase === 'laden' ? `<div class="bar" role="progressbar" aria-valuenow="${ai.progress?.pct ?? 0}" aria-valuemin="0" aria-valuemax="100"><i style="width:${ai.progress?.pct ?? 0}%"></i></div><button class="btn btn-sm btn-ghost" data-act="ai-cancel">${esc(t('ai.cancel'))}</button>` : '';
   return `<section class="card dash-card dash-ai" data-dash-ai="${ai.phase}">
-    <header class="card-head"><h2 title="${esc(`${PHASE[ai.phase] || ''}${ai.detail ? ` – ${ai.detail}` : ''}`)}"><span class="led led-${ai.phase === 'bereit' ? 'ok' : ai.phase === 'fehler' ? 'danger' : busy ? 'idle led-pulse' : 'warn'}"></span> ${esc(t('dash.aiSystems'))}<small class="dash-ai-phase">${esc(PHASE[ai.phase] || '')}${ai.phase === 'bereit' ? ` · ${esc(ai.model)}` : ''}</small></h2><div class="head-tools">${ladderHtml()}<a class="icon-btn sm ghost" href="#/gpt/models" aria-label="${esc(t('dash.aiManager'))}">${icon('chevronR')}</a></div></header>
-    <ul class="prov-list">${rows.map((r) => `<li data-provider="${r.id}" data-state="${r.state}">${icon(r.icon)}<span>${esc(r.name)}</span><em class="badge badge-${P_TONE[r.state]}">${esc(t(`dash.p.${r.state}`))}</em><a class="icon-btn sm ghost" href="#/gpt/models" aria-label="${esc(t('dash.aiManager'))}">${icon('more')}</a></li>`).join('')}</ul>
-    <div class="dash-ai-actions">${action}${progress}<a class="btn btn-ghost btn-sm dash-wide" href="#/gpt/models">${icon('layers')} ${esc(t('dash.aiManager'))}</a></div>
+    <header class="card-head"><h2 title="${esc(`${PHASE[ai.phase] || ''}${ai.detail ? ` – ${ai.detail}` : ''}`)}"><span class="led led-${ai.phase === 'bereit' ? 'ok' : ai.phase === 'fehler' ? 'danger' : busy ? 'idle led-pulse' : 'warn'}"></span> ${esc(t('dash.aiSystems'))}<small class="dash-ai-phase">${esc(PHASE[ai.phase] || '')}${ai.phase === 'bereit' ? ` · ${esc(ai.model)}` : ''}</small></h2><div class="head-tools">${ladderHtml()}<a class="icon-btn sm ghost" href="#/models" aria-label="${esc(t('dash.aiManager'))}">${icon('chevronR')}</a></div></header>
+    <ul class="prov-list">${rows.map((r) => `<li data-provider="${r.id}" data-state="${r.state}">${icon(r.icon)}<span>${esc(r.name)}</span><em class="badge badge-${P_TONE[r.state]}">${esc(t(`dash.p.${r.state}`))}</em><a class="icon-btn sm ghost" href="#/models" aria-label="${esc(t('dash.aiManager'))}">${icon('more')}</a></li>`).join('')}</ul>
+    <div class="dash-ai-actions">${action}${progress}<a class="btn btn-ghost btn-sm dash-wide" href="#/models">${icon('layers')} ${esc(t('dash.aiManager'))}</a></div>
   </section>`;
 }
 
@@ -94,7 +94,7 @@ function sysCard() {
   const C = 2 * Math.PI * 52;
   const label = pct === 100 ? t('dash.optimal') : pct >= 60 ? t('dash.good') : t('dash.limited');
   return `<section class="card dash-card dash-sys" data-heal-tile data-limited="${limited}">
-    <header class="card-head"><h2>${icon('monitor')} ${esc(t('dash.sysOverview'))}</h2><a class="icon-btn sm ghost" href="#/gpt/health" aria-label="${esc(t('common.details'))}">${icon('chevronR')}</a></header>
+    <header class="card-head"><h2>${icon('monitor')} ${esc(t('dash.sysOverview'))}</h2><a class="icon-btn sm ghost" href="#/health" aria-label="${esc(t('common.details'))}">${icon('chevronR')}</a></header>
     <div class="sys-body">
       <div class="gauge-ring" role="img" aria-label="${esc(t('dash.gaugeAria', { n: pct }))}"><svg viewBox="0 0 120 120" aria-hidden="true"><defs><linearGradient id="gr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#62d8e6"/><stop offset=".5" stop-color="#7a8cff"/><stop offset="1" stop-color="#b29cff"/></linearGradient></defs>
         <circle cx="60" cy="60" r="52" class="g-track"/><circle cx="60" cy="60" r="52" class="g-val" stroke="url(#gr)" stroke-dasharray="${(C * pct) / 100} ${C}" transform="rotate(-90 60 60)"/></svg>
@@ -110,9 +110,9 @@ function recentCard(s) {
   const recent = (s.activity || []).slice(0, 4);
   const tasksOpen = s.tasks.filter((x) => !x.done).length;
   return `<section class="card dash-card dash-recent">
-    <header class="card-head"><h2>${icon('history')} ${esc(t('dash.recent'))}</h2><a class="icon-btn sm ghost" href="#/gpt/health" aria-label="${esc(t('common.details'))}">${icon('chevronR')}</a></header>
+    <header class="card-head"><h2>${icon('history')} ${esc(t('dash.recent'))}</h2><a class="icon-btn sm ghost" href="#/health" aria-label="${esc(t('common.details'))}">${icon('chevronR')}</a></header>
     ${recent.length ? `<ul class="act-list">${recent.map((a) => `<li>${icon(a.icon && a.icon !== 'core' ? a.icon : ACT_ICON(a.text))}<span>${esc(a.text)}</span><time>${esc(relTime(a.ts))}</time></li>`).join('')}</ul>` : `<p class="empty">${esc(t('dash.nothing'))}</p>`}
-    ${tasksOpen ? `<a class="link-btn small" href="#/gpt/tasks">${esc(tn('dash.openTasks', tasksOpen))}</a>` : ''}
+    ${tasksOpen ? `<a class="link-btn small" href="#/tasks">${esc(tn('dash.openTasks', tasksOpen))}</a>` : ''}
   </section>`;
 }
 
@@ -122,8 +122,8 @@ export default {
   icon: 'dashboard',
   onAct(act) {
     if (act === 'dash-talk') { location.hash = '#/carvis'; setTimeout(() => document.querySelector('[data-act="mic"]')?.click(), 300); }
-    if (act === 'dash-newchat') { import('../store.js').then(({ actions }) => { actions.newChat(); location.hash = '#/gpt/talk'; }); }
-    if (act === 'dash-diagnose') { health.runChecks({ force: true }); location.hash = '#/gpt/health'; }
+    if (act === 'dash-newchat') { import('../store.js').then(({ actions }) => { actions.newChat(); location.hash = '#/chat'; }); }
+    if (act === 'dash-diagnose') { health.runChecks({ force: true }); location.hash = '#/health'; }
   },
   render(s) {
     const ready = ai.phase === 'bereit';
@@ -141,8 +141,8 @@ export default {
       <section class="dash-actions" aria-label="${esc(t('dash.quick'))}">
         <button class="qa qa-primary" data-act="dash-talk"><i>${icon('mic')}</i><b>${esc(t('dash.qaTalk'))}</b></button>
         <button class="qa" data-act="dash-newchat"><i>${icon('chat')}</i><b>${esc(t('dash.qaChat'))}</b></button>
-        <a class="qa" href="#/gpt/ucc"><i>${icon('bolt')}</i><b>${esc(t('dash.qaAutomate'))}</b></a>
-        <a class="qa" href="#/gpt/perf"><i>${icon('layers')}</i><b>${esc(t('dash.qaOptimize'))}</b></a>
+        <a class="qa" href="#/ucc"><i>${icon('bolt')}</i><b>${esc(t('dash.qaAutomate'))}</b></a>
+        <a class="qa" href="#/perf"><i>${icon('layers')}</i><b>${esc(t('dash.qaOptimize'))}</b></a>
       </section>
       <div class="dash-grid3">
         ${aiCard(s)}
@@ -152,7 +152,7 @@ export default {
       <section class="dash-band">
         <img src="icons/cc-orb-128.png" alt="" width="72" height="72">
         <div><b>CARVIS CORE</b><span>${esc(t('dash.tagline'))}</span></div>
-        <a class="pill band-pill" href="#/gpt/health" data-all-ok="${allOk}"><span class="led led-${allOk ? 'ok' : 'warn'}"></span>${esc(allOk ? t('dash.allActive') : t('dash.someLimited', { n: 100 - pct }))}${icon('sparkle')}</a>
+        <a class="pill band-pill" href="#/health" data-all-ok="${allOk}"><span class="led led-${allOk ? 'ok' : 'warn'}"></span>${esc(allOk ? t('dash.allActive') : t('dash.someLimited', { n: 100 - pct }))}${icon('sparkle')}</a>
         <div class="waves" aria-hidden="true"></div>
       </section>
     </div>`;
