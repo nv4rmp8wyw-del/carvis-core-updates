@@ -486,7 +486,7 @@ jobs:
           - Updates der Testversion kommen nur über den privaten Testkanal (Updates → Entwicklerkanal in der Testversion).
           - Entfernen: Windows-Einstellungen → Apps → CARVIS CORE TEST (STABLE bleibt erhalten).
           - Ohne Installation: \`CARVIS-CORE-TEST-${PV}-portable.exe\`. Web-Paket: \`CARVIS-CORE-TEST-${PV}-web.zip\`.
-          - Freigeschaltet, weil alle Tests grün waren: Browser-Tests, echter KI-Test mit kleinen Ollama-Modellen (Linux-Runner), Windows-Installation neben STABLE (Windows-Runner). **Nicht** auf deinem PC getestet; Mikrofon und echte Sprachausgabe nicht getestet.
+          - Freigeschaltet, weil alle Tests grün waren: Browser-Tests (Linux-Runner), Windows-Installation neben STABLE (Windows-Runner). **Nicht** auf deinem PC getestet; Mikrofon und echte Sprachausgabe nicht getestet.
 
           Technisch (für Updater und Diagnose): Build ${V}-test.${N}
           Quelle: ${SHA}
@@ -601,7 +601,7 @@ jobs:
           - Nicht code-signiert: Windows SmartScreen kann beim ersten Start „Unbekannter Herausgeber“ anzeigen. Prüfsumme vorher mit \`SHA256SUMS.txt\` vergleichen.
           - Prüfsummen: \`SHA256SUMS.txt\`
 
-          Vor der Veröffentlichung auf einem GitHub-Windows-Runner geprüft: Installation, Start mit Agent, Umstieg von 3.6.7 und zurück, Update-Kette, portabler Start; dazu Browser-Tests und ein echter KI-Test. Nicht auf einem Nutzer-PC getestet.
+          Vor der Veröffentlichung auf einem GitHub-Windows-Runner geprüft: Installation, Start mit Agent, Umstieg von 3.6.7 und zurück, Update-Kette, portabler Start; dazu Browser-Tests mit echten Klicks. CC enthält kein eigenes KI-Modell; ChatGPT/Claude werden optional über die eigenen Konten verbunden (nicht in der CI getestet). Nicht auf einem Nutzer-PC getestet.
 
           Im Browser nutzen: https://nv4rmp8wyw-del.github.io/carvis-core-updates/
           EOF
