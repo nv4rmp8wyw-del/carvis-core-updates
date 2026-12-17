@@ -56,7 +56,9 @@ function sources() {
     { title: t('search.cmdNewChat'), icon: 'plus', run: () => { actions.newChat(); location.hash = '#/chat'; } },
     { title: t('search.cmdTheme'), icon: 'sun', run: () => ctxRef?.toggleTheme?.() },
     { title: t('search.cmdLanguage'), icon: 'globe', run: () => document.querySelector('#lang-btn')?.click() },
-    { title: t('search.cmdConnectAi'), icon: 'core', run: () => { location.hash = '#/dashboard'; ctxRef?.connectAi?.(); } },
+    { title: t('search.cmdNewNote'), icon: 'plus', run: () => import('./brain.js').then((B) => { const n = B.createNote({ title: t('doc.new') }); try { localStorage.setItem('ccc.brain.cur', n.id); } catch { /* privat */ } location.hash = '#/brain'; window.dispatchEvent(new HashChangeEvent('hashchange')); }) },
+    { title: t('search.cmdDaily'), icon: 'calendar', run: () => import('./brain.js').then((B) => { const n = B.dailyNote(); try { localStorage.setItem('ccc.brain.cur', n.id); } catch { /* privat */ } location.hash = '#/brain'; window.dispatchEvent(new HashChangeEvent('hashchange')); }) },
+    { title: t('search.cmdGraph'), icon: 'cube', run: go('#/brain/graph') },
     { title: t('search.cmdCheck'), icon: 'reset', run: go('#/health') },
     { title: t('search.cmdUpdates'), icon: 'update', run: go('#/update') },
     { title: t('search.cmdTalk'), icon: 'mic', run: () => { location.hash = '#/carvis'; setTimeout(() => document.querySelector('[data-act="mic"]')?.click(), 250); } },
@@ -66,17 +68,16 @@ function sources() {
   chats.forEach((c) => (c.messages || []).forEach((m) => out.push({ group: 'messages', title: String(m.text || '').replace(/\s+/g, ' ').slice(0, 120), sub: c.title, icon: m.role === 'user' ? 'chat' : 'core', run: () => { if (c.id !== 'current') actions.openChat(c.id); location.hash = '#/chat'; }, deep: true })));
   add('projects', (s.projects || []).map((p) => ({ title: p.name, sub: p.description, icon: 'project', run: go('#/projects') })));
   add('tasks', (s.tasks || []).map((x) => ({ title: x.title, sub: x.done ? '✓' : '', icon: 'task', run: go('#/tasks') })));
-  add('documents', (s.documents || []).map((d) => ({ title: d.title, icon: 'doc', run: go('#/documents') })));
-  add('memory', (s.memory || []).map((m) => ({ title: m.text || m.fact || '', icon: 'memory', run: go('#/memory') })));
-  add('models', (s.experts || []).map((e) => ({ title: e.label || e.model, sub: e.status === 'ok' ? t('common.verified') : '', icon: 'llm', run: go('#/models') })));
+  // v1.6: Notizen des Gehirns (Titel + Anfang des Textes), Klick öffnet die Notiz
+  add('notes', (s.brain?.notes || []).map((n) => ({ title: n.title, sub: String(n.body || '').replace(/\s+/g, ' ').slice(0, 90), icon: 'memory', run: () => { try { localStorage.setItem('ccc.brain.cur', n.id); } catch { /* privat */ } location.hash = '#/brain'; if (location.hash === '#/brain') window.dispatchEvent(new HashChangeEvent('hashchange')); } })));
   add('agents', (ctxRef?.agents?.() || []).map((a) => ({ title: a.name, sub: a.desc, icon: a.icon || 'agent', run: go(a.go || '#/agents') })));
-  add('settings', ['set.look', 'set.ai', 'set.speech', 'set.uiLang', 'set.privacy', 'set.updates', 'set.readAloud', 'set.conv', 'set.voice', 'set.greet']
+  add('settings', ['set.look', 'set.brainAi', 'set.speech', 'set.uiLang', 'set.privacy', 'set.updates', 'set.readAloud', 'set.conv', 'set.voice', 'set.greet']
     .map((k) => ({ title: t(k), icon: 'settings', run: go('#/settings') })));
   add('activity', (s.activity || []).slice(0, 50).map((a) => ({ title: a.text, icon: 'history', run: go('#/dashboard') })));
   return out;
 }
 
-const GROUPS = ['areas', 'commands', 'chats', 'projects', 'tasks', 'documents', 'models', 'agents', 'settings', 'memory', 'activity', 'messages'];
+const GROUPS = ['areas', 'commands', 'notes', 'chats', 'projects', 'tasks', 'agents', 'settings', 'activity', 'messages'];
 
 export function query(q) {
   const res = [];

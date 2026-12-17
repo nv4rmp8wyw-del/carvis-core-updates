@@ -1,7 +1,9 @@
 // CARVIS CORE – App-Steuerung: Routing, Moduswechsel, Chat-Pipeline, Sprache, Ereignisse.
+import { detectLang, STOP_RE } from './langdetect.js';
 import { VERSION, displayVersion } from './version.js';
 import { t, tn, initLang, setLang, onLang, applyStatic, lang, LANGS, langInfo } from './i18n.js';
 import { nextGreeting } from './greeting.js';
+import { activity, AGENT_BY_TYPE } from './activity.js';
 import { md, $, $$, esc, fmtTime, fmtDateLong, plainText, sleep, greetingByTime } from './util.js';
 import { store, actions } from './store.js';
 // Sprache vor dem ersten Zeichnen festlegen (Standard Englisch, gespeicherte Wahl hat Vorrang)
@@ -15,9 +17,9 @@ import { respond } from './engine.js';
 import { icon, toast, modal, confirmDialog, renderMessage, thinkingBubble, popover, closePopover } from './ui.js';
 import { isSite, isLandingRoute, showLanding, hideLanding, refreshLanding } from './landing.js';
 import { health, startHealth } from './health.js';
-import dashboard, { healthState } from './views/dashboard.js';
+import dashboard, { healthState, systemChecks } from './views/dashboard.js';
 import settings from './views/settings.js';
-import models from './views/models.js';
+import brain from './views/brain.js';
 // Seltener genutzte Ansichten werden erst bei Bedarf geladen (schnellerer Start) und im Leerlauf vorgeladen.
 const lazyView = (id, title, icon, loader) => ({ id, title, icon, lazy: loader });
 const agents = lazyView('agents', 'Agenten', 'bolt', () => import('./views/agents.js'));
@@ -30,6 +32,7 @@ const perf = lazyView('perf', 'Optimierung', 'dashboard', () => import('./views/
 const design = lazyView('design', 'Design', 'preview', () => import('./views/design.js'));
 const business = lazyView('business', 'Business', 'project', () => import('./views/business.js'));
 const healthView = lazyView('health', 'Systemzustand', 'bolt', () => import('./views/health.js'));
+const connect = lazyView('connect', 'Verbindungen', 'plug', () => import('./views/connect.js'));
 function loadView(v) {
   if (!v.lazy) return v._p || Promise.resolve();
   const loader = v.lazy;
@@ -37,50 +40,47 @@ function loadView(v) {
   v._p = loader().then((m) => { Object.assign(v, m.default); }).catch((e) => { v.lazy = loader; v._p = null; throw e; });
   return v._p;
 }
-import { projects, tasks, previews, documents, memory, chips, blocksToText } from './views/workspace.js';
+import { projects, tasks, previews, chips, blocksToText } from './views/workspace.js';
 import more from './views/more.js';
 import gaming from './views/gaming.js';
-import talk, { modelMenu } from './views/talk.js';
+import talk from './views/talk.js';
 import { answering } from './ai/busy.js';
 import { initSearch, openSearch, searchOpen } from './search.js';
-import { ai, onAI, autoConnectAI, setupModel, waitForOllama, installOllama, PHASE, OLLAMA_DOWNLOAD } from './ai/autoconnect.js';
+import { notes as brainNotes, createNote } from './brain.js';
+import { anyBridge } from './bridge.js';
 
-const VIEWS = [dashboard, talk, more, gaming, models, agents, business, computer, finance, ucc, projects, tasks, previews, documents, memory, design, perf, update, versions, healthView, settings];
-// 4.1: genau vier Hauptbereiche. Alles Weitere liegt im kompakten „Mehr“-Menü (nichts wurde entfernt).
-// v1.2 (D-054): Reihenfolge laut Auftrag – CARVIS, Chat, GPT, Dashboard (Strg+1 … 4)
-// v1.3 MASTER UPGRADE (D-066): GPT-Abteilung abgeschafft – ihre Fähigkeiten (Vergleichen, Prüfen, Team) stecken im Chat.
-// Hauptnavigation: CARVIS · Chat · Dashboard · Mehr (Strg+1 … 4); Einstellungen separat unten.
+const VIEWS = [dashboard, talk, brain, more, gaming, agents, business, computer, finance, ucc, projects, tasks, previews, design, perf, update, versions, healthView, connect, settings];
+// v1.6 (D-071): neue Navigation. Hauptbereiche CC · Gehirn · Chat · Heute (Strg+1 … 4), darunter aufklappbare Gruppen.
+// Frühere Adressen #/documents und #/memory führen ins Gehirn (dort liegen Dokumente und Erinnerungen jetzt als Notizen).
 const TABS = [
-  { id: 'carvis', get title() { return t('nav.carvis'); }, icon: 'mic', href: '#/carvis', key: '1' },
-  { id: 'chat', get title() { return t('nav.chat'); }, icon: 'chat', href: '#/chat', key: '2' },
-  { id: 'dashboard', get title() { return t('nav.dashboard'); }, icon: 'dashboard', href: '#/dashboard', key: '3' },
-  { id: 'more', get title() { return t('nav.moreShort'); }, icon: 'cube', href: '#/more', key: '4' },
+  { id: 'carvis', get title() { return t('nav.carvis'); }, icon: 'core', href: '#/carvis', key: '1' },
+  { id: 'brain', get title() { return t('nav.brain'); }, icon: 'memory', href: '#/brain', key: '2' },
+  { id: 'chat', get title() { return t('nav.chat'); }, icon: 'chat', href: '#/chat', key: '3' },
+  { id: 'dashboard', get title() { return t('nav.dashboard'); }, icon: 'dashboard', href: '#/dashboard', key: '4' },
 ];
-// „Mehr“ ist eine eigene Zentrale (js/views/more.js) mit Kategorien und Detailansichten – keine aufklappbare Liste mehr.
+// Unterbereiche der Seitenleiste (Gruppen). „Alle Funktionen“ (#/more) bleibt als Übersicht, auf dem Handy als fünfter Reiter.
 const MORE = [
-  { secKey: 'more.ai', items: ['models', 'agents', 'health', 'update', 'versions', 'settings'] },
-  { secKey: 'more.pc', items: ['perf', 'computer', 'ucc'] },
-  { secKey: 'more.work', items: ['business', 'projects', 'tasks', 'documents', 'previews', 'memory', 'finance'] },
-  { secKey: 'more.look', items: ['design'] },
+  { secKey: 'nav.sec.work', id: 'work', items: ['projects', 'tasks', 'previews', 'finance', 'business'] },
+  { secKey: 'nav.sec.system', id: 'system', items: ['perf', 'computer', 'ucc', 'agents', 'gaming', 'health'] },
+  { secKey: 'nav.sec.connect', id: 'connect', items: ['connect', 'update', 'versions'] },
+  { secKey: 'nav.sec.look', id: 'look', items: ['design'] },
 ];
+const REDIRECT = { documents: 'brain', memory: 'brain', models: 'connect' };
 const AREAS = {}; // 4.1: keine Unterleisten mehr
 // Sichtbare Namen der Ansichten aus dem Sprachsystem (Rückfall: Titel der Ansicht)
 const viewTitle = (id) => { const k = `view.${id}`; const v = t(k); return v === k ? (VIEWS.find((x) => x.id === id)?.title || id) : v; };
 const SUBTITLE = { get dashboard() { return t('view.dashboard'); }, get chat() { return t('view.chat'); } };
-const tabOf = () => (mode === 'carvis' ? 'carvis' : viewId === 'dashboard' ? 'dashboard' : viewId === 'talk' ? 'chat' : viewId === 'settings' ? 'settings' : 'more');
+const tabOf = () => (mode === 'carvis' ? 'carvis' : viewId === 'dashboard' ? 'dashboard' : viewId === 'talk' ? 'chat' : viewId === 'brain' ? 'brain' : viewId === 'settings' ? 'settings' : 'more');
 // Kanonische Adresse einer Ansicht (kurz, ohne „gpt“); Chat heißt intern weiter „talk“
 const viewHref = (id, sec) => `#/${id === 'talk' ? 'chat' : id}${sec ? `/${sec}` : ''}`;
 // Statussatz unter dem Orb (zeigt nur echte Zustände)
 const CORE_SENTENCE = new Proxy({}, { get: (_, k) => t(`state.${String(k)}`) });
 const CORE_LABEL = new Proxy({}, { get: (_, k) => (typeof k === 'string' ? t(`chip.${k}`) : undefined) });
 // Ehrlicher Ruhezustand: ohne Internet „Offline“, ohne verbundene KI „Bereit · ohne KI“ (Kern gedämpft)
-function aiConnected() {
-  const st = store.get();
-  return st.experts.some((e) => e.enabled && e.status === 'ok' && (e.cost !== 'paid' || st.settings.allowPaid));
-}
+// v1.6 (D-071): CC arbeitet ohne Sprachmodell (lokale Befehle + Gehirn). ChatGPT/Claude sind optional über die Gratis-Brücke.
 function idleLabel() {
-  if (!navigator.onLine) return 'Offline';
-  return aiConnected() ? 'Bereit' : 'Bereit · ohne KI';
+  if (!navigator.onLine) return t('chip.offline');
+  return t('chip.idle');
 }
 
 const app = $('#app');
@@ -92,6 +92,8 @@ let viewId = 'dashboard';
 let viewSub = ''; // Unterbereich aus der Adresse (#/<ansicht>/<bereich>), z. B. Kategorie in „Mehr“
 let busy = false;
 let coreState = 'idle';
+let railAgent = null; // v1.5: Desktop-Agent für die ORBIT-Übersicht (wird nach dem Start gesetzt)
+const PRIO = { hoch: 0, mittel: 1, niedrig: 2 };
 let pendingRender = false;
 let uiOk = true; // letzte Ansicht ohne Fehler gezeichnet (Erfolgskontrolle der Selbstreparatur)
 let answerCtrl = null; // Abbruch der laufenden Antwort (Stopp-Knopf)
@@ -117,6 +119,7 @@ const ctx = {
   softRerender: () => { if ((viewEl.contains(document.activeElement) && isTextField(document.activeElement)) || pointerDown) { pendingRender = true; return; } renderView(); },
   renderStatus: () => renderStatus(true),
   send: (text, opts) => send(text, opts),
+  bridgeAsk: (id, q) => GLOBAL['bridge-ask']({ dataset: { payload: JSON.stringify({ id, q }) } }),
   paintFeeds: () => renderFeeds(),
   get sub() { return viewSub; }, // Unterbereich aus der Adresse (#/<ansicht>/<bereich>)
   applySettings,
@@ -128,15 +131,18 @@ const ctx = {
 // Kern-Zustand
 // =============================================================
 function setCore(state) {
+  const changed = coreState !== state;
   coreState = state;
-  core.setState(state);
+  core.setState(state === 'idle' && !navigator.onLine ? 'offline' : state); // v1.5: echter Offline-Zustand im Kern
+  if (changed) renderRail();
   const chip = $('#state-chip');
   chip.textContent = state === 'idle' ? idleLabel() : CORE_LABEL[state];
   chip.dataset.state = state;
   const sentence = $('#carvis-status');
-  if (sentence) sentence.textContent = state === 'idle' ? (!navigator.onLine ? t('state.offline') : ai.phase === 'bereit' ? t('state.ready') : t('state.notConnected')) : CORE_SENTENCE[state] || '';
+  if (sentence) sentence.textContent = state === 'idle' ? (!navigator.onLine ? t('state.offline') : t('state.ready')) : CORE_SENTENCE[state] || '';
   document.body.dataset.core = state;
-  document.body.dataset.ai = aiConnected() ? 'on' : 'none';
+  const tc = $('#tk-core'); if (tc) tc.dataset.orb = state === 'idle' && !navigator.onLine ? 'offline' : state; // Mini-Kern im Chat
+  document.body.dataset.bridge = anyBridge() ? 'on' : 'off';
   document.body.dataset.net = navigator.onLine ? 'on' : 'off';
 }
 
@@ -158,13 +164,16 @@ function route() {
   if (!m) return location.replace('#/carvis');
   // Alte Adressen (bis v1.2: #/gpt/<ansicht>) einmalig umleiten – ohne zusätzlichen Verlaufseintrag, ohne Schleife
   if (m[1] === 'gpt') {
-    const alt = m[2] || 'dashboard';
+    const alt = REDIRECT[m[2]] || m[2] || 'dashboard';
     const ziel = alt === 'chat' || alt === 'talk' ? 'chat' : VIEWS.some((v) => v.id === alt) ? alt : 'dashboard';
     return location.replace(`#/${ziel}`);
   }
-  if (m[1] === 'carvis') { setMode('carvis'); closeSheet(); closePopover(); return; }
+  const leave = (next) => { const pv = currentView(); if (mode === 'gpt' && pv.id !== next) { try { pv.onLeave?.(); } catch { /* Ansicht räumt selbst auf */ } } };
+  if (m[1] === 'carvis') { leave(''); setMode('carvis'); closeSheet(); closePopover(); return; }
+  if (REDIRECT[m[1]]) return location.replace(`#/${REDIRECT[m[1]]}`);
   const id = m[1] === 'chat' ? 'talk' : m[1];
   if (!VIEWS.some((v) => v.id === id)) return location.replace('#/carvis');
+  leave(id);
   setMode('gpt'); // interner Name des Ansichtsmodus (alles außer CARVIS); nicht sichtbar
   viewId = id;
   viewSub = m[2] || '';
@@ -186,12 +195,23 @@ function setMode(m) {
   updateNav();
 }
 
+// v1.6 (D-071): Seitenleiste mit Hauptbereichen, aufklappbaren Gruppen (Arbeit, System, Verbindungen, Aussehen) und Einstellungen.
+// Auf- und Zuklappen merkt sich der Browser (nur Bedienkomfort). Eingeklappt (mini) zeigt sie nur Symbole.
+let sbOpen = {};
+try { sbOpen = JSON.parse(localStorage.getItem('ccc.sb.groups') || '{}') || {}; } catch { sbOpen = {}; }
 function renderSidebar() {
   const nav = $('#sb-nav');
   if (!nav) return;
-  const a = (x) => `<a href="${x.href}" data-area="${x.id}" title="${esc(x.title)}${x.key ? ` (Ctrl+${x.key})` : ''}">${icon(x.icon)}<span>${esc(x.title)}</span></a>`;
-  nav.innerHTML = `<div class="sb-group">${TABS.map(a).join('')}</div>
-    <div class="sb-bottom"><hr><a href="#/settings" data-side="settings" data-area="settings" title="${esc(t('nav.settings'))}">${icon('settings')}<span>${esc(t('nav.settings'))}</span></a>
+  const a = (x) => `<a href="${x.href}" data-area="${x.id}" title="${esc(x.title)}${x.key ? ` (Ctrl+${x.key})` : ''}">${icon(x.icon)}<span>${esc(x.title)}</span>${x.key ? `<kbd>${x.key}</kbd>` : ''}</a>`;
+  const item = (id) => { const v = VIEWS.find((x) => x.id === id); return v ? `<a href="${viewHref(id)}" data-side="${id}" title="${esc(viewTitle(id))}">${icon(v.icon)}<span>${esc(viewTitle(id))}</span></a>` : ''; };
+  const group = (g) => {
+    const open = sbOpen[g.id] === true; // Standard: eingeklappt (ruhige Navigation)
+    return `<div class="sb-sec${open ? ' open' : ''}" data-sec-id="${g.id}"><button type="button" class="sb-sec-head" data-act="sb-group" data-id="${g.id}" aria-expanded="${open}"><span>${esc(t(g.secKey))}</span>${icon('chevron')}</button>
+      <div class="sb-sec-items">${g.items.map(item).join('')}</div></div>`;
+  };
+  nav.innerHTML = `<div class="sb-group sb-main">${TABS.map(a).join('')}</div>
+    <div class="sb-groups">${MORE.map(group).join('')}</div>
+    <div class="sb-bottom"><hr><a href="#/more" data-side="more" data-area="more" title="${esc(t('nav.all'))}">${icon('cube')}<span>${esc(t('nav.all'))}</span></a><a href="#/settings" data-side="settings" data-area="settings" title="${esc(t('nav.settings'))}">${icon('settings')}<span>${esc(t('nav.settings'))}</span></a>
     <button type="button" class="sb-toggle" data-act="sb-toggle" aria-label="${esc(t('nav.collapse'))}" title="${esc(t('nav.collapse'))}">${icon('sidebar')}</button></div>`;
 }
 function markSidebar() {
@@ -199,6 +219,8 @@ function markSidebar() {
     const on = mode === 'gpt' && el.dataset.side === viewId;
     el.classList.toggle('on', on);
     on ? el.setAttribute('aria-current', 'page') : el.removeAttribute('aria-current');
+    // aktive Ansicht in einer eingeklappten Gruppe: Gruppe aufklappen (ohne die gespeicherte Wahl zu ändern)
+    if (on) { const sec = el.closest('.sb-sec'); if (sec && !sec.classList.contains('open')) { sec.classList.add('open'); sec.querySelector('.sb-sec-head')?.setAttribute('aria-expanded', 'true'); } }
   });
   const lc = $('#lang-code'); if (lc) lc.textContent = lang().toUpperCase();
 }
@@ -207,8 +229,8 @@ try { if (localStorage.getItem('ccc.sidebar') === 'mini') document.documentEleme
 function renderNav() {
   renderSidebar();
   // Symbole für die Seitenleiste (Text bleibt als Beschriftung)
-  $$('#tabs a[data-area]').forEach((el) => { const tab = TABS.find((x) => x.id === el.dataset.area); if (tab) { el.innerHTML = `${icon(tab.icon)}<span>${tab.title}</span>`; el.title = `${tab.title} (Ctrl+${tab.key})`; } });
-  $('#bottom-nav').innerHTML = TABS.map((a) => `<a href="${a.href}" data-area="${a.id}">${icon(a.icon)}<span>${a.title}</span></a>`).join('');
+  $$('#tabs a[data-area]').forEach((el) => { const tab = TABS.find((x) => x.id === el.dataset.area) || (el.dataset.area === 'more' ? { icon: 'more', title: esc(t('mr.title')), key: '5' } : null); if (tab) { el.innerHTML = `${icon(tab.icon)}<span>${tab.title}</span>`; el.title = `${tab.title} (Ctrl+${tab.key})`; } });
+  $('#bottom-nav').innerHTML = TABS.map((a) => `<a href="${a.href}" data-area="${a.id}">${icon(a.icon)}<span>${a.title}</span></a>`).join('') + `<a href="#/more" data-area="more">${icon('more')}<span>${esc(t('nav.menu'))}</span></a>`;
 }
 
 function updateNav() {
@@ -251,6 +273,8 @@ document.fonts?.ready.then(moveTabIndicator);
 function moreMenu(el) {
   const items = [];
   MORE.forEach((g) => { items.push({ sec: t(g.secKey) }); g.items.forEach((id) => { const v = VIEWS.find((x) => x.id === id); if (v) items.push({ label: viewTitle(id), icon: v.icon, on: mode === 'gpt' && id === viewId, run: () => (location.hash = viewHref(id)) }); }); });
+  const sv = VIEWS.find((x) => x.id === 'settings');
+  if (sv) items.push({ sep: true }, { label: viewTitle('settings'), icon: sv.icon, on: mode === 'gpt' && viewId === 'settings', run: () => (location.hash = viewHref('settings')) });
   popover(el, items, { align: 'end', label: t('nav.more') });
 }
 function toggleTheme() {
@@ -308,7 +332,7 @@ function renderView() {
   catch (e) {
     uiOk = false;
     health.uiError(`Ansicht ${v.id}`, e);
-    viewEl.innerHTML = `<div class="page"><div class="notice notice-warn" data-ui-fallback><b>Diese Ansicht hatte einen Fehler.</b> Deine Daten sind gespeichert und unverändert. CARVIS versucht, sie neu aufzubauen.
+    viewEl.innerHTML = `<div class="page"><div class="notice notice-warn" data-ui-fallback><b>Diese Ansicht hatte einen Fehler.</b> Deine Daten sind gespeichert und unverändert. CC versucht, sie neu aufzubauen.
       <div class="row-actions" style="margin-top:10px"><button class="btn btn-sm" data-act="heal-rerender">Neu aufbauen</button><a class="btn btn-sm btn-ghost" href="#/health">Systemzustand</a></div></div></div>`;
     lastHtml = ''; viewEl.dataset.view = v.id;
     return;
@@ -357,7 +381,6 @@ function closeSheet() {
 // =============================================================
 // Chat-Verlauf (geteilt von beiden Modi)
 // =============================================================
-const talkModelHint = () => (store.get().settings.modelChoice && store.get().settings.modelChoice !== 'auto' ? t('model.manual') : t('model.auto'));
 function renderFeeds() {
   const msgs = store.get().messages;
   const cf = $('#carvis-feed');
@@ -368,53 +391,12 @@ function renderFeeds() {
   if (tf) {
     tf.innerHTML = msgs.length || busy
       ? msgs.map((m) => renderMessage(m)).join('') + (busy ? thinkingBubble(stage, partial) : '')
-      : `<div class="tk-empty-main"><div class="mini-orb" aria-hidden="true"></div><b>${t('chat.emptyTitle')}</b><span>${esc(t('chat.emptySub', { m: talkModelHint() }))}</span></div>`;
+      : `<div class="tk-empty-main"><div class="mini-orb" aria-hidden="true"></div><b>${t('chat.emptyTitle')}</b><span>${esc(t('chat.emptySubBrain'))}</span></div>`;
     tf.scrollTop = tf.scrollHeight;
   }
 }
 
-// v1.3 (D-066): frühere GPT-Fähigkeiten im Chat. „Vergleichen“: mehrere geprüfte Modelle beantworten dieselbe Frage
-// nacheinander (lokal nie parallel – Speicher). „Prüfen“: ein Modell antwortet, ein zweites prüft die Antwort.
-// Nur Modelle mit bestandener echter Prüfung; externe nur mit Zustimmung, kostenpflichtige nur, wenn erlaubt.
-function multiModels() {
-  const st = store.get();
-  return st.experts.filter((e) => e.enabled && e.status === 'ok' && (e.local || st.consents[e.vendorKey]) && (e.cost !== 'paid' || st.settings.allowPaid)).slice(0, 3);
-}
-async function multiAnswer(text, strategy) {
-  if (!text) return;
-  const list = multiModels();
-  if (list.length < 2) { toast(t('chat.multiNeedTwo'), 'info', 5000); return send(text); }
-  if (busy) return toast(t('toast.busy'));
-  const { callExpert } = await import('./ai/providers.js');
-  const { answerLanguage } = await import('./ai/orchestrator.js');
-  actions.addMessage({ role: 'user', text });
-  busy = true; answerCtrl = new AbortController(); const ctrl = answerCtrl; setCore('thinking'); renderFeeds(); answering.begin();
-  const sys = { role: 'system', content: `Du bist ein KI-Modell in CARVIS CORE. ${answerLanguage()} Antworte klar und ehrlich; erfinde keine Fakten.` };
-  const ask = async (ex, content) => { stage = t('chat.multiStage', { m: ex.label }); renderFeeds(); const r = await callExpert(ex, [sys, { role: 'user', content }], store.get().settings, { timeout: 120000, signal: ctrl.signal }); actions.recordExpert(ex.id, { ok: true, ms: r.ms }); return r; };
-  try {
-    if (strategy === 'compare') {
-      for (const ex of list) {
-        if (ctrl.signal.aborted) break;
-        try { const r = await ask(ex, text); actions.addMessage({ role: 'assistant', text: r.content, source: 'llm', model: `${ex.label} · ${t('chat.mode.compare')}`, ms: r.ms }); }
-        catch (e) { actions.recordExpert(ex.id, { ok: false, error: e.message }); actions.addMessage({ role: 'assistant', text: t('chat.multiFail', { m: ex.label, e: e.message }), source: 'system', error: true }); }
-        renderFeeds();
-      }
-    } else {
-      const [a, b] = list;
-      const r1 = await ask(a, text);
-      actions.addMessage({ role: 'assistant', text: r1.content, source: 'llm', model: a.label, ms: r1.ms }); renderFeeds();
-      const r2 = await ask(b, `Prüfe die folgende Antwort auf sachliche Fehler, Lücken und Unklarheiten. Nenne konkrete Korrekturen; wenn sie stimmt, sag das kurz.\n\nFrage:\n${text}\n\nAntwort von ${a.label}:\n${r1.content}`);
-      actions.addMessage({ role: 'assistant', text: r2.content, source: 'llm', model: `${b.label} · ${t('chat.mode.review')}`, ms: r2.ms });
-    }
-  } catch (e) {
-    actions.addMessage({ role: 'assistant', text: t('chat.multiFail', { m: '', e: e.message }), source: 'system', error: true });
-  } finally {
-    busy = false; stage = ''; answering.end(); setCore('idle'); renderFeeds();
-  }
-}
-
-async function send(text, { viaVoice = false, collab, strategy } = {}) {
-  if (strategy === 'compare' || strategy === 'review') return multiAnswer((text || '').trim(), strategy);
+async function send(text, { viaVoice = false } = {}) {
   text = (text || '').trim();
   if (!text) return;
   if (busy) return toast(t('toast.busy'));
@@ -429,11 +411,14 @@ async function send(text, { viaVoice = false, collab, strategy } = {}) {
   renderFeeds();
   const t0 = performance.now();
   let res;
+  // v1.5 Live-Aktivität: echter Auftrag mit zuständigem Agenten (Aufgabentyp aus dem Router)
+  const actId = activity.start(text);
+  activity.setAgent(actId, AGENT_BY_TYPE.chat || 'cc');
+  activity.step(actId, t('act.understood'));
   answering.begin();
   try {
     res = await respond(text, {
       mode,
-      collab,
       signal: ctrl.signal,
       // Streaming: Teilantwort sofort zeigen (nur die Textfläche, kein Neuaufbau des Verlaufs)
       onToken: (t) => {
@@ -443,8 +428,15 @@ async function send(text, { viaVoice = false, collab, strategy } = {}) {
         $$('.msg-thinking .stream').forEach((el) => { el.innerHTML = md(t); });
         const tf = $('#talk-feed'); if (tf) tf.scrollTop = tf.scrollHeight;
       },
-      confirm: (msg, o) => confirmDialog(msg, o),
+      confirm: async (msg, o) => {
+        // Berechtigung erforderlich: Kern und Aktivität zeigen ehrlich, dass CC auf dich wartet
+        activity.waitPermission(actId, true); activity.step(actId, t('act.askPerm')); setCore('permission');
+        const ok = await confirmDialog(msg, o);
+        activity.waitPermission(actId, false); activity.step(actId, t(ok ? 'act.permOk' : 'act.permNo')); setCore('thinking');
+        return ok;
+      },
       onStage: (st) => {
+        activity.step(actId, st);
         stage = st;
         const el = $$('.msg-thinking .stage');
         if (el.length) el.forEach((x) => (x.textContent = st));
@@ -458,6 +450,7 @@ async function send(text, { viaVoice = false, collab, strategy } = {}) {
     // Kein Ersatztext nach Abbruch: nur das, was das Modell bis dahin wirklich geschrieben hat
     res = { text: partial ? `${partial}\n\n*– abgebrochen –*` : 'Abgebrochen.', source: partial ? 'llm' : 'system', model: res?.model, blocks: [] };
   }
+  activity.finish(actId, { ok: !res.error, result: res.error ? '' : res.text, error: res.error ? res.text : '', cancelled: ctrl.signal.aborted });
   answerCtrl = null;
   partial = '';
   const wait = 700 - (performance.now() - t0); // Verarbeitungszustand sichtbar halten
@@ -476,10 +469,14 @@ async function send(text, { viaVoice = false, collab, strategy } = {}) {
 function speak(text, { converse = false, onBlocked } = {}) {
   const s = store.get().settings;
   if (!voice.ttsSupported) return toast(t('toast.ttsNo'), 'danger');
-  voice.speak(plainText(text), {
+  // v1.4 CARVIS Voice: Antwort in einer anderen der 8 Sprachen → passende Stimme (eigene Stimmwahl gilt für die eingestellte Sprache)
+  const said = plainText(text);
+  const dl = detectLang(said);
+  const lang = dl && langInfo(dl).speech !== s.lang ? langInfo(dl).speech : s.lang;
+  voice.speak(said, {
     onBlocked: () => { if (coreState === 'speaking') setCore('idle'); (onBlocked || showVoiceGate)(); },
-    voiceName: s.voiceName,
-    lang: s.lang,
+    voiceName: lang === s.lang ? s.voiceName : undefined,
+    lang,
     rate: s.rate,
     pitch: s.pitch,
     volume: s.volume ?? 1,
@@ -535,10 +532,10 @@ function toggleMic() {
       showInterim('');
       if (coreState === 'listening') setCore(final ? 'heard' : 'idle'); // 4.1: „Sprache erkannt“ nur bei echtem Erkennungsergebnis
       if (!final) return;
-      if (s.conversationMode && /^(stopp?|ende|danke,? das war'?s|tschüss|gespräch beenden)\b/i.test(final.trim())) {
+      if (s.conversationMode && STOP_RE.test(final.trim())) {
         actions.addMessage({ role: 'user', text: final });
         actions.addMessage({ role: 'assistant', text: t('carvis.stopListening'), source: 'local', blocks: [] });
-        voice.speak('Alles klar.', { lang: s.lang, voiceName: s.voiceName });
+        voice.speak(t('voice.okBye'), { lang: s.lang, voiceName: s.voiceName });
         return;
       }
       if (s.autoSendVoice) send(final, { viaVoice: true });
@@ -584,12 +581,11 @@ function renderStatus(rerenderViews) {
   const s = store.get().settings;
   const pill = $('#engine-pill');
   const st = store.get();
-  // 4.1: Status kommt vom KI-Verbindungsmanager – „bereit“ nur nach echter Testantwort
-  const tone = ai.phase === 'bereit' ? 'ok' : ['pruefen', 'verbinden', 'testen', 'laden'].includes(ai.phase) ? 'idle' : ai.phase === 'fehler' ? 'danger' : 'warn';
-  const label = ai.phase === 'bereit' ? `${t('ai.phase.bereit')} · ${ai.model}` : ai.phase === 'idle' ? t('ai.connect') : PHASE[ai.phase];
-  pill.innerHTML = `<span class="led led-${tone}${tone === 'idle' && ai.running ? ' led-pulse' : ''}"></span>${esc(label)}`;
-  pill.title = ai.phase === 'bereit' ? t('ai.verified', { detail: ai.detail }) : `${PHASE[ai.phase]}${ai.detail ? ` – ${ai.detail}` : ''}`;
-  pill.dataset.go = '#/dashboard';
+  // v1.6: Statuspille zeigt das Gehirn (echte Anzahl Notizen) und ob eine Gratis-Brücke eingeschaltet ist
+  const nn = brainNotes().length;
+  pill.innerHTML = `<span class="led led-ok"></span>${esc(t('pill.brain', { n: nn }))}${anyBridge() ? ` <small>· ${esc(t('pill.bridge'))}</small>` : ''}`;
+  pill.title = t('pill.title');
+  pill.dataset.go = '#/brain';
   if (coreState === 'idle') setCore('idle'); // Ruhezustand (online/KI) aktuell halten
   const cb = $('#talk-btn');
   if (cb) {
@@ -604,7 +600,8 @@ function renderStatus(rerenderViews) {
   wb.innerHTML = `<span class="led led-${status.wake ? 'ok' : 'idle'}"></span>${t(status.wake ? 'carvis.wakeOn' : 'carvis.wakeOff')}`;
   wb.title = t('carvis.wakeTitle');
   $$('[data-act="toggle-tts"]').forEach((b) => b.classList.toggle('muted-on', !s.voiceOutput));
-  if (rerenderViews && ['dashboard', 'settings', 'models'].includes(viewId)) safeRerender();
+  if (rerenderViews && ['dashboard', 'settings', 'connect'].includes(viewId)) safeRerender();
+  renderRail();
 }
 
 // =============================================================
@@ -635,10 +632,11 @@ async function quickText(title, label, placeholder) {
 // =============================================================
 // Globale Aktionen (data-act)
 // =============================================================
-let aiPull = null; // laufender Modell-Download (Abbrechen)
 const GLOBAL = {
   mic: () => toggleMic(),
   'stop-answer': () => { answerCtrl?.abort(); },
+  'act-toggle': () => { actOpen = !actOpen; renderActivity(); },
+  'act-cancel': () => { answerCtrl?.abort(); toast(t('act.cancelling'), 'info', 1500); },
   'heal-rerender': () => { lastHtml = ''; renderView(); },
   'stop-speak': () => { voice.cancelSpeak(); if (coreState === 'speaking') setCore('idle'); },
   'voice-gate': () => { hideVoiceGate(); greet(true); },
@@ -676,6 +674,11 @@ const GLOBAL = {
     { sep: true },
     { label: t('dl.unsigned'), icon: 'lock', disabled: true },
   ], { align: 'end', label: t('dl.windows') })),
+  'sb-group': (el) => {
+    const id = el.dataset.id; const sec = el.closest('.sb-sec'); const open = !sec.classList.contains('open');
+    sec.classList.toggle('open', open); el.setAttribute('aria-expanded', open);
+    sbOpen[id] = open; try { localStorage.setItem('ccc.sb.groups', JSON.stringify(sbOpen)); } catch { /* privat */ }
+  },
   'sb-toggle': () => {
     const mini = document.documentElement.dataset.sb !== 'mini';
     if (mini) document.documentElement.dataset.sb = 'mini'; else delete document.documentElement.dataset.sb;
@@ -701,28 +704,17 @@ const GLOBAL = {
     const code = el.parentElement?.querySelector('code')?.innerText || '';
     navigator.clipboard?.writeText(code).then(() => { el.textContent = t('common.copied'); setTimeout(() => (el.textContent = t('common.copy')), 1400); }, () => toast(t('common.copyFail'), 'danger'));
   },
-  'ai-connect': () => autoConnectAI({ force: true }),
-  'ai-model-menu': (el) => modelMenu(el, () => renderStatus(true)),
-  // Ein-Klick-Einrichtung (D-053): mit Agent (Windows-App) installiert CARVIS Ollama nach Zustimmung selbst (winget, offizielle
-  // Quelle); ohne Agent oder bei Fehler öffnet sich die offizielle Seite. In jedem Fall verbindet CARVIS danach automatisch.
-  'ai-install-ollama': async () => {
-    const manual = (reason) => { window.open(OLLAMA_DOWNLOAD, '_blank', 'noopener'); toast(t('ai.installManual', { reason }), 'info', 8000); waitForOllama(); };
-    const { agentClient: agc } = await import('./agent-client.js');
-    if (!agc.connected) return manual(t('ai.reasonNoAgent'));
-    if (!(await confirmDialog(t('ai.installAsk'), { title: t('ai.installOllama'), ok: t('ai.installOllama'), danger: false }))) return;
-    toast(t('ai.installRunning'), 'info', 6000);
-    const r = await installOllama();
-    if (!r.ok) return manual(r.reason);
-    toast(t('ai.installDone'), 'ok', 6000);
-    waitForOllama({ maxMs: 3 * 60 * 1000 });
-  },
-  'ai-cancel': () => { aiPull?.abort(); },
-  'ai-setup-model': async (el) => {
-    const name = el.dataset.model;
-    const size = el.dataset.size;
-    if (!(await confirmDialog(t('ai.pullAsk', { name, gb: size }), { title: t('ai.pullTitle'), ok: t('ai.pullOk'), danger: false }))) return;
-    aiPull = new AbortController();
-    try { await setupModel(name, { signal: aiPull.signal }); toast(ai.phase === 'bereit' ? t('ai.readyToast', { model: ai.model }) : `${PHASE[ai.phase]}: ${ai.detail}`, ai.phase === 'bereit' ? 'ok' : 'warn'); } catch (e) { toast(t('ai.pullFailed', { err: e.message }), 'danger'); }
+  // v1.6: Notiz aus einer Antwort öffnen; Frage über die Gratis-Brücke an ChatGPT/Claude geben (Antwort kommt ins Gehirn)
+  'brain-open-note': (el) => { const { id } = JSON.parse(el.dataset.payload || '{}'); try { localStorage.setItem('ccc.brain.cur', id); } catch { /* privat */ } if (viewId === 'brain' && mode === 'gpt') { lastHtml = ''; renderView(); } else location.hash = '#/brain'; },
+  'bridge-ask': async (el) => {
+    const { id, q } = JSON.parse(el.dataset.payload || '{}');
+    const [{ openBridge, buildPrompt, BRIDGES }, B, bv] = await Promise.all([import('./bridge.js'), import('./brain.js'), import('./views/brain.js')]);
+    const ctxNotes = B.relevant(q, 3).map((h) => `# ${h.note.title}\n${h.note.body.slice(0, 1500)}`).join('\n\n---\n\n');
+    try {
+      const r = await openBridge(id, buildPrompt(q, ctxNotes, langInfo(lang()).ai || ''));
+      toast(r.copied ? t('bridge.opened', { name: BRIDGES[id].name }) : t('bridge.openedNoCopy', { name: BRIDGES[id].name }), 'info', 6000);
+      bv.answerDialog(id, null, q);
+    } catch (e) { toast(e.costBlocked ? t(e.message) : e.message, 'danger'); }
   },
   'close-sheet': () => closeSheet(),
   go: (el) => (location.hash = JSON.parse(el.dataset.payload)),
@@ -739,17 +731,28 @@ const GLOBAL = {
     try { await navigator.clipboard.writeText(`${m.text}\n\n${blocksToText(m.blocks)}`.trim()); toast(t('common.copied'), 'ok', 1400); }
     catch { toast(t('common.copyFail'), 'danger'); }
   },
+  // v1.5: eigene Nachricht bearbeiten → ab hier neu antworten (vorher klar angekündigt, Abbrechen ändert nichts)
+  'edit-msg': async (el) => {
+    const m = store.get().messages.find((x) => x.id === el.dataset.id && x.role === 'user');
+    if (!m || busy) return busy && toast(t('toast.busy'));
+    const after = store.get().messages.length - store.get().messages.indexOf(m) - 1;
+    const v = await modal({ title: t('msg.edit'), body: `<label class="field">${esc(t('msg.editLabel'))}<textarea id="msg-edit" rows="4" autofocus>${esc(m.text)}</textarea></label>${after ? `<p class="muted small">${esc(t('msg.editNote', { n: after }))}</p>` : ''}`,
+      actions: [{ label: t('common.cancel'), value: null }, { label: t('msg.editSend'), cls: 'btn-primary', getValue: (w) => w.querySelector('#msg-edit').value }] });
+    if (v == null || !v.trim()) return;
+    actions.truncateFrom(m.id);
+    send(v.trim());
+  },
   'msg-to-doc': (el) => {
     const m = store.get().messages.find((x) => x.id === el.dataset.id);
     if (!m) return;
-    const title = m.text.replace(/[*#`„“"]/g, '').split('\n')[0].slice(0, 60) || 'Antwort von CARVIS';
-    const d = actions.addDocument({ title, content: `${m.text}\n\n${blocksToText(m.blocks)}`.trim() });
-    documents.open(d.id);
-    toast(t('toast.docSaved'), 'ok');
+    const title = m.text.replace(/[*#`„“"]/g, '').split('\n')[0].slice(0, 60) || 'Antwort von CC';
+    const n = createNote({ title, body: `${m.text}\n\n${blocksToText(m.blocks)}`.trim(), tags: ['chat'] });
+    try { localStorage.setItem('ccc.brain.cur', n.id); } catch { /* privat */ }
+    toast(t('toast.noteSaved'), 'ok', 4000);
   },
   'plan-to-project': (el) => {
     const { name, steps } = JSON.parse(el.dataset.payload);
-    const p = actions.addProject({ name: name.charAt(0).toUpperCase() + name.slice(1), description: 'Aus einem Plan von CARVIS erstellt.' });
+    const p = actions.addProject({ name: name.charAt(0).toUpperCase() + name.slice(1), description: 'Aus einem Plan von CC erstellt.' });
     [...steps].reverse().forEach((t) => actions.addTask({ title: t, projectId: p.id }));
     toast(`Projekt mit ${steps.length} Aufgaben angelegt`, 'ok');
     el.disabled = true;
@@ -765,7 +768,7 @@ const GLOBAL = {
     const name = await quickText(t('project.new'), t('project.name'), t('project.example'));
     if (name) { actions.addProject({ name }); toast(t('project.added'), 'ok'); }
   },
-  'quick-doc': () => { const d = actions.addDocument({ title: t('doc.new') }); documents.open(d.id); location.hash = '#/documents'; },
+  'quick-doc': () => { const n = createNote({ title: t('doc.new') }); GLOBAL['brain-open-note']({ dataset: { payload: JSON.stringify({ id: n.id }) } }); },
   'quick-plan': async () => {
     const goal = await quickText(t('plan.title'), t('plan.ask'), t('plan.example'));
     if (goal) { location.hash = '#/chat'; send(t('plan.prompt', { goal })); }
@@ -797,6 +800,7 @@ document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && !e.altKey) {
     const tab = TABS.find((x) => x.key === e.key);
     if (tab && !e.shiftKey) { e.preventDefault(); location.hash = tab.href; }
+    if (e.key === '5' && !e.shiftKey) { e.preventDefault(); location.hash = '#/more'; }
     if (e.shiftKey && e.key.toLowerCase() === 'l') { e.preventDefault(); toggleTheme(); }
     if (!e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!searchOpen()) openSearch(); }
     if (e.key === '[') { e.preventDefault(); navBack(); }
@@ -871,14 +875,68 @@ if (voice.ttsSupported) speechSynthesis.addEventListener?.('voiceschanged', () =
 // =============================================================
 store.subscribe(() => {
   renderFeeds();
-  if (mode === 'gpt' && viewId === 'talk') talk.refresh();
+  if (mode === 'gpt') currentView().refresh?.();
   renderStatus(false);
   safeRerender();
 });
 
+// v1.5 ORBIT (D-070): Übersicht rechts in der CC-Ansicht – ausschließlich echte Zustände, keine Beispieldaten
+function renderRail() {
+  const el = $('#cc-rail');
+  if (!el || mode !== 'carvis') return;
+  const st = store.get();
+  const vs = coreState === 'listening' ? 'listening' : coreState === 'speaking' ? 'speaking' : voice.sttSupported ? 'ready' : 'none';
+  const open = st.tasks.filter((x) => !x.done).sort((a, b) => String(a.due || '9999').localeCompare(String(b.due || '9999')) || (PRIO[a.priority] ?? 1) - (PRIO[b.priority] ?? 1)).slice(0, 3);
+  const { pct } = systemChecks();
+  const C = 2 * Math.PI * 30;
+  const row = (ok, label, val) => `<li><span class="led led-${ok ? 'ok' : 'warn'}"></span><span>${esc(label)}</span><b>${esc(val)}</b></li>`;
+  const qa = (href, ic, label) => `<a class="cc-qa" href="${href}">${icon(ic)}<span>${esc(label)}</span></a>`;
+  el.innerHTML = `
+    <section class="cc-card" data-rail="voice"><header><span class="cc-ring-ico" aria-hidden="true"></span><div><b>CC</b><small>${esc(t('cc.voiceFirst'))}</small></div>
+      <span class="cc-pill cc-pill-${vs === 'none' ? 'off' : 'on'}"><i></i>${esc(t(`cc.v.${vs}`))}</span></header>
+      <div class="cc-wave${vs === 'listening' || vs === 'speaking' ? ' live' : ''}" aria-hidden="true">${'<i></i>'.repeat(27)}</div></section>
+    <section class="cc-card" data-rail="today"><header>${icon('calendar')}<b>${esc(t('cc.today'))}</b><small>${esc(new Date().toLocaleDateString(langInfo().speech, { weekday: 'short', day: 'numeric', month: 'short' }))}</small></header>
+      ${open.length ? `<ul class="cc-list">${open.map((x) => `<li><span class="dot dot-${x.priority === 'hoch' ? 'hi' : 'n'}"></span><span>${esc(x.title)}</span><small>${esc(x.due || t(`task.${x.priority === 'hoch' ? 'high' : x.priority === 'niedrig' ? 'low' : 'mid'}`))}</small></li>`).join('')}</ul>` : `<p class="muted small">${esc(t('cc.noTasks'))}</p>`}
+      <a class="cc-more" href="#/tasks">${esc(t('cc.allTasks'))}</a></section>
+    <section class="cc-card" data-rail="actions"><header>${icon('layers')}<b>${esc(t('cc.quick'))}</b></header>
+      <div class="cc-qas">${qa('#/brain', 'memory', t('cc.qa.note'))}${qa('#/perf', 'chart', t('cc.qa.analyze'))}${qa('#/chat', 'sparkle', t('cc.qa.generate'))}</div></section>
+    <section class="cc-card" data-rail="system"><header>${icon('bolt')}<b>${esc(t('cc.system'))}</b></header>
+      <div class="cc-sys"><div class="cc-gauge" role="img" aria-label="${esc(t('dash.gaugeAria', { n: pct }))}"><svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="30" class="g-track"/><circle cx="36" cy="36" r="30" class="g-val" stroke-dasharray="${(C * pct) / 100} ${C}" transform="rotate(-90 36 36)"/></svg><b>${pct} %</b></div>
+      <ul class="cc-checks">${row(voice.sttSupported || voice.ttsSupported, t('cc.s.voice'), voice.sttSupported ? t('cc.s.online') : voice.ttsSupported ? t('cc.s.outOnly') : t('cc.s.none'))}${row(true, t('cc.s.brain'), String(brainNotes().length))}${row(anyBridge(), t('cc.s.bridge'), anyBridge() ? t('cc.s.on') : t('cc.s.optional'))}${row(!!railAgent?.connected, t('cc.s.agent'), railAgent?.connected ? t('cc.s.ready') : t('cc.s.off'))}</ul></div></section>`;
+}
+
+// v1.5 Live-Aktivitätsfenster (einklappbar): nur echte Aufträge und Schritte aus activity.js
+let actOpen = false;
+const ACT_LED = { running: 'idle led-pulse', permission: 'warn led-pulse', done: 'ok', error: 'danger', cancelled: 'idle' };
+function renderActivity() {
+  const btn = $('#act-btn'), panel = $('#act-panel');
+  if (!btn || !panel) return;
+  const cur = activity.active;
+  btn.innerHTML = `${icon('layers')}<span>${esc(t('act.title'))}</span>${cur ? `<span class="led led-${ACT_LED[cur.status]}"></span>` : ''}`;
+  btn.setAttribute('aria-expanded', String(actOpen));
+  btn.classList.toggle('busy', !!cur);
+  panel.hidden = !actOpen;
+  if (!actOpen) return;
+  const items = activity.list.slice(0, 5);
+  panel.innerHTML = `<header><b>${esc(t('act.title'))}</b><button class="icon-btn sm ghost" data-act="act-toggle" aria-label="${esc(t('common.close'))}">✕</button></header>
+    ${items.length ? items.map((a) => `<article class="act-item" data-act-status="${a.status}">
+      <div class="act-head"><span class="led led-${ACT_LED[a.status]}"></span><b title="${esc(a.title)}">${esc(a.title)}</b>
+        <span class="tag">${esc(t(`act.agent.${a.agent}`))}</span><small>${esc(t(`act.st.${a.status}`))}</small></div>
+      ${a.steps.length ? `<ol class="act-steps">${a.steps.map((s) => `<li>${esc(s.text)}</li>`).join('')}</ol>` : ''}
+      ${a.error ? `<p class="act-err small">${esc(a.error)}</p>` : a.result ? `<p class="muted small">${esc(a.result)}</p>` : ''}
+      ${a === cur ? `<button class="btn btn-sm" data-act="act-cancel">${esc(t('act.cancel'))}</button>` : ''}</article>`).join('') : `<p class="muted small">${esc(t('act.empty'))}</p>`}`;
+}
+activity.on(renderActivity);
+onLang(() => renderActivity());
+renderActivity();
+
 const carvisChips = () => { const el = $('#carvis-chips'); if (el) { el.innerHTML = chips(t('lc.carvisChips')); el.hidden = !el.innerHTML; } };
 carvisChips();
 onLang(carvisChips);
+onLang(() => renderRail());
+// Sichtbare Version nur über displayVersion() (D-051), dazu der Designname
+const sbVer = () => { const v = $('#sb-ver'); if (v) v.textContent = `${displayVersion().replace(/^CARVIS CORE\s*/, '')} · NEXUS`; };
+sbVer(); onLang(sbVer);
 renderNav();
 // Website: „Download for Windows“ nur im Browser (nicht in der Windows-App selbst). Ziel ist immer die öffentliche STABLE.
 if (!(window.__TAURI__ && window.__TAURI__.core)) import('./downloads.js').then((d) => { const a = $('#dl-main'); if (a) { a.href = d.portableUrl(); a.setAttribute('download', ''); $('#dl-split').hidden = false; } }).catch(() => {});
@@ -888,13 +946,11 @@ import('./agents.js').then((m) => { agentList = m.AGENTS || []; }).catch(() => {
 initSearch({
   views: () => [
     ...TABS.map((x) => ({ title: x.title, icon: x.icon, href: x.href })),
-    ...MORE.flatMap((g) => g.items).filter((id) => VIEWS.some((v) => v.id === id)).map((id) => ({ title: viewTitle(id), icon: VIEWS.find((v) => v.id === id).icon, href: viewHref(id) })),
+    ...[...MORE.flatMap((g) => g.items), 'more', 'settings'].filter((id) => VIEWS.some((v) => v.id === id)).map((id) => ({ title: viewTitle(id), icon: VIEWS.find((v) => v.id === id).icon, href: viewHref(id) })),
   ].filter((x, i, arr) => arr.findIndex((y) => y.href === x.href) === i),
   toggleTheme: () => toggleTheme(),
-  connectAi: () => autoConnectAI({ force: true }),
   agents: () => agentList,
 });
-onAI(() => { renderStatus(false); if (mode === 'gpt' && ['dashboard', 'talk', 'models'].includes(viewId)) { if (viewId === 'talk') { talk.refresh(); safeRerender(); } else safeRerender(); } });
 // v1.3 (D-057): Zurück/Vorwärts über einen eigenen Verlauf der Ansichten. Gleiches Verhalten im Browser und in der
 // Windows-App, keine Schleifen (gleiche Ansicht wird nicht doppelt eingetragen), höchstens 50 Einträge.
 // Eingaben bleiben erhalten, weil die Ansichten ihren Zustand selbst halten (Chat-Entwurf, GPT-Fenster, Store).
@@ -932,9 +988,10 @@ setTimeout(() => greet(false), 0); // nach vollständiger Initialisierung des Mo
 setTimeout(autoConnect, 0);
 window.__ccAppReady = true; // Diagnose (js/boot-errors.js): Hauptmodul vollständig ausgeführt
 // Self-Healing Engine (4.0): Überwachung, sichere Selbstreparatur, Erfolgskontrolle, Protokoll
-Promise.all([import('./agent-client.js'), import('./ai/providers.js'), import('./ai/modelmanager.js')]).then(([ac, providers, mm]) => {
+import('./agent-client.js').then((ac) => {
+  railAgent = ac.agentClient; renderRail();
   startHealth({
-    toast, voice, providers, mm,
+    toast, voice,
     agentClient: ac.agentClient, agentState: ac.agentState, inApp: ac.inApp, autoConnectApp: ac.autoConnectApp,
     rerender: () => { lastHtml = ''; renderView(); },
     uiHealthy: () => uiOk,
@@ -955,8 +1012,7 @@ Promise.all([import('./agent-client.js'), import('./ai/providers.js'), import('.
 (window.requestIdleCallback || ((f) => setTimeout(f, 2500)))(() => VIEWS.forEach((v) => v.lazy && loadView(v).catch(() => {})));
 
 // =============================================================
-// Automatische Einrichtung: lokales Ollama selbst erkennen – nur wenn CC lokal läuft
-// (auf der Live-Seite würde sonst jedes Gerät nach Zugriff aufs lokale Netzwerk fragen)
+// Automatische Einrichtung: integrierten Agenten der Windows-App verbinden (v1.6: keine lokalen Modelle mehr)
 // =============================================================
 async function autoConnect() {
   // Windows-App: erst den integrierten Agenten verbinden (er leitet auch Ollama durch)
@@ -979,14 +1035,11 @@ async function autoConnect() {
       }, 10000);
     }
   }
-  if (!app.app) await discoverLocal(false);
   renderStatus(true);
-  if (app.ok || ['localhost', '127.0.0.1'].includes(location.hostname)) autoConnectAI();
 }
 
-// Nach erfolgreicher Anmeldung beim integrierten Agenten: Spracherkennung über den Agenten, Ollama über die Durchleitung
+// Nach erfolgreicher Anmeldung beim integrierten Agenten: Spracherkennung über den Agenten, Gehirn-Ordner abgleichen
 async function afterAgent(m) {
-  if (ai.phase !== 'bereit') setTimeout(() => autoConnectAI({ force: true }), 0);
   // WebView2 kann keine Web-Spracherkennung → lokale Erkennung über den Agenten (Windows System.Speech)
   try {
     const st = await m.agentClient.speechStatus();
@@ -996,22 +1049,10 @@ async function afterAgent(m) {
     status.stt = st;
   } catch (e) { voice.useAgent(null, { available: false, reason: `Spracherkennung nicht prüfbar: ${e.message}` }); }
   $$('[data-act="mic"]').forEach((b) => (b.title = voice.sttSupported ? 'Spracheingabe starten/stoppen' : voice.sttReason));
-  await discoverLocal(true);
+  import('./vault.js').then((v) => v.startVaultSync(m.agentClient)).catch(() => {});
   renderStatus(true);
 }
 
-// Lokales Ollama erkennen: in der App über den Agenten, sonst nur wenn CC über localhost läuft
-async function discoverLocal(viaAgent) {
-  if (!viaAgent && !['localhost', '127.0.0.1'].includes(location.hostname)) return;
-  const { discoverOllama, makeExpert } = await import('./ai/providers.js');
-  try {
-    const names = await discoverOllama(store.get().settings.ollamaUrl);
-    const known = new Set(store.get().experts.map((e) => e.id));
-    const fresh = names.map((n) => makeExpert({ provider: 'ollama', vendorKey: 'ollama', model: n, label: `${n} · Ollama`, cost: 'free', local: true })).filter((e) => !known.has(e.id));
-    fresh.forEach((e) => actions.upsertExpert(e));
-    if (fresh.length) toast(t('toast.modelsOn', { n: fresh.length }), 'ok');
-  } catch { /* Ollama läuft nicht – kein Problem */ }
-}
 if (!voice.sttSupported) $$('[data-act="mic"]').forEach((b) => (b.title = t('carvis.noStt')));
 
 // =============================================================

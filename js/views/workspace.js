@@ -224,17 +224,31 @@ export const memory = {
     return `<div class="page">
       <header class="page-head"><div><p class="eyebrow">${esc(tr('ws.memEyebrow', { n: s.memory.length }))}</p><h1>${esc(tr('ws.memory'))}</h1>
         <p class="muted">${esc(tr('ws.memIntro'))}</p></div>
-        <label class="switch"><input type="checkbox" data-change="use-memory" ${s.settings.useMemory ? 'checked' : ''}><span></span> ${esc(tr('ws.useMemory'))}</label></header>
+        <div class="row-actions"><label class="switch"><input type="checkbox" data-change="use-memory" ${s.settings.useMemory ? 'checked' : ''}><span></span> ${esc(tr('ws.useMemory'))}</label>
+        <button class="btn btn-sm" data-act="memory-export" ${s.memory.length ? '' : 'disabled'}>${icon('save')} ${esc(tr('ws.memExport'))}</button></div></header>
       <form class="inline-form glass" data-form="add-memory">
         <input name="text" placeholder="${esc(tr('ws.memPh'))}" required maxlength="300" aria-label="${esc(tr('ws.newMem'))}">
         <button class="btn btn-primary" type="submit">${icon('plus')} ${esc(tr('ws.remember'))}</button>
       </form>
       <ul class="mem-list">${s.memory.map((m) => `<li class="glass">${icon('memory')}<span>${esc(m.text)}</span><time>${fmtDate(m.created)}</time>
+          <button class="icon-btn sm ghost" data-act="memory-edit" data-id="${m.id}" aria-label="${esc(tr('ws.memEdit'))}" title="${esc(tr('ws.memEdit'))}">${icon('doc')}</button>
           <button class="icon-btn sm ghost" data-act="memory-delete" data-id="${m.id}" aria-label="${esc(tr('ws.forget'))}">${icon('trash')}</button></li>`).join('') || `<li class="empty">${esc(tr('ws.memEmpty'))}</li>`}</ul>
     </div>`;
   },
   async onAct(act, el) {
     if (act === 'memory-delete' && (await confirmDialog(tr('ws.forgetAsk'), { ok: tr('ws.forget') }))) actions.deleteMemory(el.dataset.id);
+    // v1.4: Erinnerungen bearbeiten und exportieren (lokale JSON-Datei, nichts verlässt das Gerät ungefragt)
+    if (act === 'memory-edit') {
+      const m = store.get().memory.find((x) => x.id === el.dataset.id);
+      if (!m) return;
+      const v = await modal({ title: tr('ws.memEdit'), body: `<label class="field">${esc(tr('ws.newMem'))}<textarea id="mem-edit" maxlength="300" rows="3" autofocus>${esc(m.text)}</textarea></label>`,
+        actions: [{ label: tr('common.cancel'), value: null }, { label: tr('common.save'), cls: 'btn-primary', getValue: (w) => w.querySelector('#mem-edit').value }] });
+      if (v != null && v.trim() && v.trim() !== m.text) { actions.updateMemory(m.id, v); toast(tr('ws.memSaved'), 'ok'); }
+    }
+    if (act === 'memory-export') {
+      const list = store.get().memory.map(({ id, text, created, edited }) => ({ id, text, created: new Date(created).toISOString(), ...(edited ? { edited: new Date(edited).toISOString() } : {}) }));
+      download(`carvis-erinnerungen-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ app: 'CARVIS CORE', kind: 'memory', count: list.length, items: list }, null, 2), 'application/json');
+    }
   },
   onSubmit(form) {
     const t = new FormData(form).get('text').trim();

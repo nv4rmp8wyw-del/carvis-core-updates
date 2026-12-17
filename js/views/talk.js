@@ -2,9 +2,10 @@
 // Nutzt den bestehenden Verlauf (store.messages + chatArchive) und die CARVIS-Pipeline (Streaming, Stopp,
 // Modell „Automatisch“) – kein zweiter Chatspeicher. Neu: Umbenennen, gezielt löschen, Liste immer sichtbar.
 import { store, actions, CHAT_ARCHIVE_MAX } from '../store.js';
-import { esc } from '../util.js';
+import { esc, download } from '../util.js';
 import { icon, toast, confirmDialog, popover, modal } from '../ui.js';
-import { ai, PHASE } from '../ai/autoconnect.js';
+import { BRIDGES, bridgeOn } from '../bridge.js';
+import { createNote } from '../brain.js';
 import { t, lang } from '../i18n.js';
 
 const MAX_FILE = 300 * 1024;
@@ -14,26 +15,6 @@ let filter = '';
 
 const fmtD = (ts) => new Date(ts).toLocaleString(lang(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const currentTitle = (st) => st.chatTitle || (st.messages.find((m) => m.role === 'user')?.text || '').split('\n')[0].slice(0, 60) || t('chat.newTitle');
-
-function usableModels(st) { return st.experts.filter((e) => e.enabled && e.local && e.cost === 'free'); }
-export function modelLabel(st) {
-  if (st.settings.modelChoice && st.settings.modelChoice !== 'auto') {
-    const ex = st.experts.find((e) => e.id === st.settings.modelChoice);
-    if (ex) return ex.model;
-  }
-  return ai.phase === 'bereit' ? t('model.autoWith', { m: ai.model }) : t('model.auto');
-}
-/** Kompakte Modellwahl: „Automatisch“ oder ein verbundenes lokales Modell (gemeinsam für Chat und CARVIS). */
-export function modelMenu(anchor, after = () => {}) {
-  const st = store.get();
-  const list = usableModels(st);
-  popover(anchor, [
-    { label: t('model.auto'), icon: 'core', hint: t('common.recommended'), on: !st.settings.modelChoice || st.settings.modelChoice === 'auto', run: () => { actions.setSettings({ modelChoice: 'auto' }); after(); } },
-    { sec: list.length ? t('model.manual') : t('model.noneLocal') },
-    ...list.map((e) => ({ label: e.model, icon: 'llm', hint: e.status === 'error' ? t('model.error') : e.status === 'ok' ? t('common.verified') : '', on: st.settings.modelChoice === e.id, run: () => { actions.setSettings({ modelChoice: e.id }); after(); } })),
-    { sec: t('common.more') }, { label: t('model.manage'), icon: 'settings', run: () => (location.hash = '#/models') },
-  ], { align: 'end', label: t('model.label') });
-}
 
 function listHtml(st) {
   const arch = (st.chatArchive || []).filter((c) => !filter || (c.title || '').toLowerCase().includes(filter.toLowerCase()));
@@ -48,7 +29,6 @@ function paintList(root = document) {
   if (ul) { const h = listHtml(st); if (ul.dataset.k !== h) { ul.dataset.k = h; ul.innerHTML = h; } }
   const ti = root.querySelector('[data-talk-title]'); if (ti) ti.textContent = currentTitle(st);
   const rg = root.querySelector('[data-talk-regen]'); if (rg) rg.hidden = st.messages[st.messages.length - 1]?.role !== 'assistant';
-  const m = root.querySelector('[data-talk-model]'); if (m) m.innerHTML = `${icon('core')} ${esc(modelLabel(st))}`;
   const n = (st.chatArchive || []).length;
   const warn = root.querySelector('[data-talk-cap]');
   if (warn) warn.hidden = n < CHAT_ARCHIVE_MAX - 10;
@@ -78,12 +58,18 @@ function send(ctx) {
   const att = pending.map((a) => `\n\n📎 ${t('chat.attachment')}: ${a.name}${a.cut ? t('chat.cut') : ''}\n${F}\n${a.text}\n${F}`).join('');
   pending = []; paintAttach();
   if (inp) { inp.value = ''; inp.style.height = ''; }
-  const mode = store.get().settings.chatMode || 'auto';
-  ctx.send((text || t('chat.lookAtAtt')) + att, mode === 'team' ? { collab: 'always' } : mode === 'compare' || mode === 'review' ? { strategy: mode } : undefined);
+  ctx.send((text || t('chat.lookAtAtt')) + att);
 }
-// v1.3 (D-066): Antwortmodus im Chat – ersetzt die frühere GPT-Abteilung. Automatisch = CARVIS wählt selbst (Standard).
-const CHAT_MODES = ['auto', 'team', 'compare', 'review'];
-const modeSeg = (cur) => `<div class="seg tk-mode" role="radiogroup" aria-label="${esc(t('chat.modeLabel'))}">${CHAT_MODES.map((m) => `<button type="button" role="radio" aria-checked="${cur === m}" class="${cur === m ? 'on' : ''}" data-act="talk-mode" data-v="${m}" title="${esc(t(`chat.mode.${m}H`))}">${esc(t(`chat.mode.${m}`))}</button>`).join('')}</div>`;
+// v1.6 (D-071): Unterhaltung als Notiz ins Gehirn legen (Markdown, Titel = Unterhaltung)
+function chatToNote(id, title) {
+  const st = store.get();
+  const msgs = id === 'current' ? st.messages : (st.chatArchive || []).find((c) => c.id === id)?.messages || [];
+  if (!msgs.length) return toast(t('chat.noRegen'), 'info');
+  const body = msgs.map((m) => `**${m.role === 'user' ? t('chat.you') : 'CC'}:** ${String(m.text || '').trim()}`).join('\n\n');
+  const n = createNote({ title, body, tags: ['chat'] });
+  try { localStorage.setItem('ccc.brain.cur', n.id); } catch { /* privat */ }
+  toast(t('chat.savedToBrain'), 'ok');
+}
 
 export default {
   id: 'talk',
@@ -91,7 +77,7 @@ export default {
   icon: 'chat',
   selfManaged: true, // Liste und Verlauf werden gezielt aktualisiert, die Eingabe bleibt erhalten
   render(st) {
-    const ready = ai.phase === 'bereit';
+    const bridges = Object.values(BRIDGES).filter((b) => bridgeOn(b.id));
     let sideOff = false; try { sideOff = localStorage.getItem('ccc.talk.side') === 'off'; } catch { /* egal */ }
     return `<div class="page talk${sideOff ? ' side-off' : ''}" data-talk>
       <aside class="tk-side" aria-label="${esc(t('chat.list'))}">
@@ -101,11 +87,10 @@ export default {
         <p class="small muted" data-talk-cap hidden>${esc(t('chat.cap', { n: CHAT_ARCHIVE_MAX }))}</p>
       </aside>
       <section class="tk-main">
-        <header class="tk-head"><button class="icon-btn tk-toggle" data-act="talk-side" aria-label="${esc(t('chat.toggleSide'))}" title="${esc(t('chat.toggleSide'))}">${icon('history')}</button><h1 data-talk-title>${esc(currentTitle(st))}</h1>
+        <header class="tk-head"><button class="icon-btn tk-toggle" data-act="talk-side" aria-label="${esc(t('chat.toggleSide'))}" title="${esc(t('chat.toggleSide'))}">${icon('history')}</button><span class="mini-orb tk-core" id="tk-core" data-orb="${esc(document.body.dataset.core || 'idle')}" aria-hidden="true"></span><h1 data-talk-title>${esc(currentTitle(st))}</h1>
           <button class="icon-btn" data-act="talk-regen" data-talk-regen aria-label="${esc(t('chat.regen'))}" title="${esc(t('chat.regen'))}" ${st.messages[st.messages.length - 1]?.role === 'assistant' ? '' : 'hidden'}>${icon('reset')}</button>
-          ${modeSeg(st.settings.chatMode || 'auto')}
-          <button class="pill" data-act="talk-model" data-talk-model aria-haspopup="menu" title="${esc(t('chat.chooseModel'))}">${icon('core')} ${esc(modelLabel(st))}</button></header>
-        ${ready ? '' : `<div class="notice ${ai.phase === 'fehler' ? 'notice-warn' : 'notice-info'} tk-ai">${esc(PHASE[ai.phase] || '')}${ai.detail ? ` – ${esc(ai.detail)}` : ''} <a href="#/dashboard" class="link-btn">${esc(t('chat.setupAi'))}</a></div>`}
+          <button class="btn btn-sm btn-ghost" data-act="talk-note" title="${esc(t('chat.toBrainTitle'))}">${icon('memory')} <span>${esc(t('chat.toBrain'))}</span></button>
+          ${bridges.length ? `<button class="pill" data-act="talk-bridge" aria-haspopup="menu" title="${esc(t('chat.bridgeTitle'))}">${icon('sparkle')} ${esc(bridges.map((b) => b.name).join(' · '))}</button>` : `<a class="pill pill-ghost" href="#/connect" title="${esc(t('chat.bridgeSetup'))}">${icon('plug')} ${esc(t('chat.bridgeOff'))}</a>`}</header>
         <div class="tk-feed" id="talk-feed" aria-live="polite"></div>
         <form class="tk-composer" data-talk-form autocomplete="off">
           <div class="tk-att" data-talk-att></div>
@@ -140,13 +125,18 @@ export default {
     if (act === 'talk-new') { actions.newChat(); paintList(); document.querySelector('#talk-input')?.focus(); }
     if (act === 'talk-open') { actions.openChat(id); paintList(); }
     if (act === 'talk-att-del') { pending.splice(Number(el.dataset.i), 1); paintAttach(); }
-    if (act === 'talk-model') modelMenu(el, () => paintList());
-    if (act === 'talk-mode') { actions.setSettings({ chatMode: el.dataset.v }); document.querySelectorAll('.tk-mode button').forEach((b) => { const on = b.dataset.v === el.dataset.v; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }); }
+    if (act === 'talk-note') chatToNote('current', currentTitle(store.get()));
+    if (act === 'talk-bridge') {
+      const st = store.get(); const last = [...st.messages].reverse().find((m) => m.role === 'user')?.text || '';
+      popover(el, Object.values(BRIDGES).filter((b) => bridgeOn(b.id)).map((b) => ({ label: t('bridge.askBtn', { name: b.name }), icon: 'sparkle', run: () => ctx.bridgeAsk(b.id, last) })), { align: 'end', label: t('chat.bridgeTitle') });
+    }
     if (act === 'talk-menu') {
       const st = store.get();
       const title = id === 'current' ? currentTitle(st) : (st.chatArchive || []).find((c) => c.id === id)?.title || t('chat.untitled');
       popover(el, [
         { label: t('common.rename'), icon: 'doc', run: () => rename(id, title) },
+        { label: t('chat.toBrain'), icon: 'memory', run: () => chatToNote(id, title) },
+        { label: t('chat.export'), icon: 'save', run: () => exportChat(id, title) },
         { label: t('common.delete'), icon: 'trash', run: async () => {
           if (!(await confirmDialog(t('chat.delAsk', { t: title }), { ok: t('common.delete') }))) return;
           if (id === 'current') { actions.clearChat(); store.update((x) => { x.chatTitle = ''; }); }
@@ -157,6 +147,16 @@ export default {
     }
   },
 };
+
+// v1.5: Unterhaltung als Markdown-Datei exportieren (bleibt lokal, nichts wird hochgeladen)
+function exportChat(id, title) {
+  const st = store.get();
+  const msgs = id === 'current' ? st.messages : (st.chatArchive || []).find((c) => c.id === id)?.messages || [];
+  const lines = [`# ${title}`, '', `_${t('chat.exportedAt', { d: new Date().toLocaleString() })}_`, ''];
+  for (const m of msgs) lines.push(`### ${m.role === 'user' ? t('chat.you') : 'CC'}${m.model ? ` · ${m.model}` : ''}`, '', String(m.text || ''), '');
+  download(`${(title || 'chat').replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 60) || 'chat'}.md`, lines.join('\n'), 'text/markdown');
+  toast(t('chat.exported'), 'ok');
+}
 
 function rename(id, title) {
   modal({

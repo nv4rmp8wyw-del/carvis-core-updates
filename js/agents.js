@@ -4,11 +4,10 @@ import { t, langInfo } from './i18n.js';
 import { store, actions } from './store.js';
 import { agentClient } from './agent-client.js';
 import { wikiSearch } from './ai/research.js';
-import { aiOverview } from './views/models.js';
-import { ai } from './ai/autoconnect.js';
+import { notes as brainNotes } from './brain.js';
+import { anyBridge } from './bridge.js';
 import { health } from './health.js';
 import { voice } from './voice.js';
-const aiPhase = () => ai.phase;
 const healthStopped = () => health.stopped;
 const voiceReady = () => !!(voice.sttSupported || voice.ttsSupported);
 
@@ -20,12 +19,13 @@ export const STATUS = {
   modell: { get label() { return t('ag.st.modell'); }, cls: 'tag-warn' },
   agent: { get label() { return t('ag.st.agent'); }, cls: 'tag-warn' },
   geplant: { get label() { return t('ag.st.geplant'); }, cls: 'tag-plan' },
+  optional: { get label() { return t('ag.st.optional'); }, cls: 'tag-plan' },
 };
 
 /** Jeder Agent: was er wirklich kann und welchen Status er gerade hat. */
 export const AGENTS = [
   { id: 'research', get name() { return t('ag.research.name'); }, icon: 'globe', get desc() { return t('ag.research.desc'); }, status: () => (navigator.onLine ? 'aktiv' : 'geplant'), go: '#/chat' , get perm() { return t('ag.research.perm'); }, get limit() { return t('ag.research.limit'); } },
-  { id: 'coding', get name() { return t('ag.coding.name'); }, icon: 'code', get desc() { return t('ag.coding.desc'); }, status: (s) => (aiOverview(s).available ? 'aktiv' : 'modell'), go: '#/models' , get perm() { return t('ag.coding.perm'); }, get limit() { return t('ag.coding.limit'); } },
+  { id: 'brain', get name() { return t('ag.brain.name'); }, icon: 'memory', get desc() { return t('ag.brain.desc'); }, status: () => (brainNotes().length ? 'aktiv' : 'arbeitet'), go: '#/brain', get perm() { return t('ag.brain.perm'); }, get limit() { return t('ag.brain.limit'); } },
   { id: 'computer', get name() { return t('ag.computer.name'); }, icon: 'dashboard', get desc() { return t('ag.computer.desc'); }, status: () => (agentClient.connected ? 'aktiv' : 'agent'), go: '#/computer' , get perm() { return t('ag.computer.perm'); }, get limit() { return t('ag.computer.limit'); } },
   { id: 'browser', get name() { return t('ag.browser.name'); }, icon: 'globe', get desc() { return t('ag.browser.desc'); }, status: () => 'geplant' , perm: '–', limit: '–' },
   { id: 'finance', get name() { return t('ag.finance.name'); }, icon: 'doc', get desc() { return t('ag.finance.desc'); }, status: () => 'aktiv', go: '#/finance' , get perm() { return t('ag.finance.perm'); }, limit: '–' },
@@ -34,7 +34,7 @@ export const AGENTS = [
   { id: 'assistant', get name() { return t('ag.assistant.name'); }, icon: 'core', get desc() { return t('ag.assistant.desc'); }, status: () => 'aktiv', go: '#/carvis' , get perm() { return t('ag.assistant.perm'); }, limit: '–' },
   // 4.1: vorhandene Module als Agenten sichtbar gemacht (keine neue Logik, kein Duplikat): Status aus dem echten Zustand
   { id: 'diagnose', get name() { return t('ag.diagnose.name'); }, icon: 'reset', get desc() { return t('ag.diagnose.desc'); }, status: () => (healthStopped() ? 'genehmigung' : 'aktiv'), go: '#/health', get perm() { return t('ag.diagnose.perm'); }, get limit() { return t('ag.diagnose.limit'); } },
-  { id: 'modelle', get name() { return t('ag.modelle.name'); }, icon: 'llm', get desc() { return t('ag.modelle.desc'); }, status: () => (aiPhase() === 'bereit' ? 'aktiv' : aiPhase() === 'kein-ollama' || aiPhase() === 'kein-modell' ? 'modell' : aiPhase() === 'fehler' ? 'fehler' : 'arbeitet'), go: '#/models', get perm() { return t('ag.modelle.perm'); }, get limit() { return t('ag.modelle.limit'); } },
+  { id: 'bridge', get name() { return t('ag.bridge.name'); }, icon: 'sparkle', get desc() { return t('ag.bridge.desc'); }, status: () => (anyBridge() ? 'aktiv' : 'optional'), go: '#/connect', get perm() { return t('ag.bridge.perm'); }, get limit() { return t('ag.bridge.limit'); } },
   { id: 'sprache', get name() { return t('ag.sprache.name'); }, icon: 'mic', get desc() { return t('ag.sprache.desc'); }, status: () => (voiceReady() ? 'aktiv' : 'geplant'), go: '#/settings', get perm() { return t('ag.sprache.perm'); }, get limit() { return t('ag.sprache.limit'); } },
   { id: 'qa', get name() { return t('ag.qa.name'); }, icon: 'preview', get desc() { return t('ag.qa.desc'); }, status: () => 'aktiv' , get perm() { return t('ag.qa.perm'); }, get limit() { return t('ag.qa.limit'); } },
 ];

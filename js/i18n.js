@@ -10,7 +10,7 @@ import en from './lang/en.js';
 export const DICT = { en };
 const LADEN = {
   de: () => import('./lang/de.js'), it: () => import('./lang/it.js'), es: () => import('./lang/es.js'), fr: () => import('./lang/fr.js'),
-  pt: () => import('./lang/pt.js'), nl: () => import('./lang/nl.js'), pl: () => import('./lang/pl.js'),
+  pt: () => import('./lang/pt.js'), nl: () => import('./lang/nl.js'), pl: () => import('./lang/pl.js'), tr: () => import('./lang/tr.js'),
 };
 /** Sprachdatei nachladen (einmalig). false, wenn sie nicht geladen werden kann (z. B. offline ohne Cache) – dann gilt Englisch. */
 export async function loadLang(code) {
@@ -27,6 +27,7 @@ export const LANGS = [
   { code: 'pt', name: 'Português', speech: 'pt-PT', ai: 'Portuguese (Português)' },
   { code: 'nl', name: 'Nederlands', speech: 'nl-NL', ai: 'Dutch (Nederlands)' },
   { code: 'pl', name: 'Polski', speech: 'pl-PL', ai: 'Polish (Polski)' },
+  { code: 'tr', name: 'Türkçe', speech: 'tr-TR', ai: 'Turkish (Türkçe)' }, // v1.5: 9. Sprache
 ];
 
 /** Standard: Englisch. Nur der Test-Server (tools/dev-server.py) setzt data-test-lang, damit Bestandstests ihre Sprache behalten. */

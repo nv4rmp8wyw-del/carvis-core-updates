@@ -29,7 +29,7 @@ export default {
         <div class="design-row"><b>${esc(tr('mo.mode'))}</b>${seg(tr('mo.mode'), light, [{ label: tr('ds.light'), icon: 'sun', act: 'design-mode', v: 'light', on: light }, { label: tr('ds.dark'), icon: 'moon', act: 'design-mode', v: 'dark', on: !light }])}</div>
         <div class="design-row"><b>${esc(tr('ds.textSize'))}</b>${seg(tr('ds.textSize'), t.textScale, TEXT.map((x) => ({ label: x.label, act: 'design-text', v: x.v, on: Math.abs((t.textScale || 1) - x.v) < 0.03 })))}</div>
         <div class="design-row"><b>${esc(tr('ds.motion'))}</b>${seg(tr('ds.motion'), st.settings.reduceMotion, [{ label: tr('ds.gentle'), act: 'design-motion', v: 'normal', on: !st.settings.reduceMotion }, { label: tr('ds.reduced'), act: 'design-motion', v: 'reduced', on: !!st.settings.reduceMotion }])}</div>
-        <div class="design-row"><b>CARVIS-Orb</b>${seg('Orb', t.coreView, [{ label: tr('ds.show'), act: 'design-orb', v: 'full', on: t.coreView !== 'off' }, { label: tr('ds.off'), act: 'design-orb', v: 'off', on: t.coreView === 'off' }])}</div>
+        <div class="design-row"><b>CC-Orb</b>${seg('Orb', t.coreView, [{ label: tr('ds.show'), act: 'design-orb', v: 'full', on: t.coreView !== 'off' }, { label: tr('ds.off'), act: 'design-orb', v: 'off', on: t.coreView === 'off' }])}</div>
       </section>
       <section class="card"><header class="card-head"><h2>${icon('preview')} ${esc(tr('ds.readability'))}</h2></header>
         <ul class="status-list">${contrast.map(([k, v], i) => `<li><span class="led led-${v >= 4.5 ? 'ok' : v >= 3 ? 'warn' : 'danger'}"></span>${esc(CK[i] ? tr(`ds.c.${CK[i]}`) : k)}<b>${v.toFixed(1)} : 1</b></li>`).join('')}</ul>

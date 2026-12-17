@@ -18,7 +18,7 @@ const DEFAULT_ACCENT = '#8fcfc7';
 const LEGACY_DEFAULTS = new Set(['#4cc3ff', '#22e4ff']);
 
 export const defaultTheme = () => ({
-  mode: 'dark', preset: 'tuerkis', accent: DEFAULT_ACCENT, profile: 'graphit',
+  mode: 'dark', preset: 'tuerkis', accent: DEFAULT_ACCENT, profile: 'graphit', style: 'nexus',
   bg: '', surface: '',                 // nur Modus „Eigen“
   textScale: 1, weight: 400, radius: 1, shadow: 1, density: 1,
   transparency: 0, glass: 0, speed: 1, glow: 0.4,
@@ -120,6 +120,7 @@ export function normalizeTheme(theme) {
   if (!['glass', 'standard', 'compact', 'v41'].includes(t.look)) t.look = 'glass';
   if (!Array.isArray(t.hidden)) t.hidden = [];
   if (!Array.isArray(t.order)) t.order = [];
+  if (!STYLES.includes(t.style)) t.style = 'nexus';
   return v41(t);
 }
 
@@ -130,12 +131,23 @@ export function normalizeTheme(theme) {
  * usw. sind nicht mehr Teil der Oberfläche (D-044); gespeicherte Werte werden nicht gelöscht, nur nicht mehr angewendet.
  */
 export const V41_LOCKED = { preset: 'carvis', accent: '#8b6cff', profile: 'carvis41', radius: 1, shadow: 1, density: 1, weight: 400, transparency: 0, glass: 0, glow: 0.5, panelMin: 260, look: 'v41', hidden: [], order: [] };
+export const ORBIT_ACCENT = { light: '#4f55d6', dark: '#8b93ff' }; // v1.6 NEXUS (D-071)
+// v1.6 Liquid Glass (Inhaber 17.12.2026): wählbare Stile, je Hell + Dunkel. 'nexus' = ruhiger Standard ohne Glas.
+export const STYLES = ['nexus', 'aurora', 'lagune', 'sunset'];
+export const STYLE_ACCENT = {
+  nexus: ORBIT_ACCENT,
+  aurora: { light: '#6d4aff', dark: '#a78bfa' },
+  lagune: { light: '#0a84ff', dark: '#5ac8fa' },
+  sunset: { light: '#e8336d', dark: '#ff7aa8' },
+};
 function v41(t) {
   let mode = t.mode;
   if (mode === 'system') mode = matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   if (mode === 'custom') { const c = t.bg ? customSurfaces(t.bg, t.surface) : null; mode = c?.light ? 'light' : 'dark'; }
   if (mode !== 'light') mode = 'dark';
-  return { ...t, ...V41_LOCKED, mode, bg: '', surface: '', coreView: t.coreView === 'off' ? 'off' : 'full' };
+  // v1.5 ORBIT (D-070): Akzent je Modus – Hell warmes Roségold (Perlmutt), Dunkel Blau-Violett (Mitternacht)
+  const acc = STYLE_ACCENT[t.style] || ORBIT_ACCENT;
+  return { ...t, ...V41_LOCKED, accent: mode === 'light' ? acc.light : acc.dark, mode, bg: '', surface: '', coreView: t.coreView === 'off' ? 'off' : 'full' };
 }
 
 const TOKENS = ['--bg', '--bg-1', '--surface', '--surface-2', '--surface-3', '--surface-4'];
@@ -172,6 +184,12 @@ export function applyTheme(theme) {
   set('--glow', String(t.glow));
   if (t.transparency > 0) root.dataset.glass = '1'; else delete root.dataset.glass;
   root.dataset.coreView = t.coreView;
+  // Liquid Glass: Stil setzen; auf schwachen Geräten oder bei „Transparenz reduzieren“ weniger Unschärfe (Leistung)
+  if (t.style && t.style !== 'nexus') {
+    root.dataset.style = t.style;
+    const weak = (navigator.hardwareConcurrency || 8) <= 4 || matchMedia?.('(prefers-reduced-transparency: reduce)').matches;
+    if (weak) root.dataset.glassLite = '1'; else delete root.dataset.glassLite;
+  } else { delete root.dataset.style; delete root.dataset.glassLite; }
   document.body?.setAttribute('data-dash', (t.hidden || []).map((x) => 'hide-' + x).join(' '));
   applyOrder(t.order, t.hidden);
   const bg = getComputedStyle(root).getPropertyValue('--bg').trim() || (light ? '#f4f3f0' : '#0b0b0c');

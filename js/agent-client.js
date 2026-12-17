@@ -63,7 +63,6 @@ export async function autoConnectApp(maxMs = 60000) {
       try {
         const i = JSON.parse(r.info);
         await agentClient.connect(`http://127.0.0.1:${i.port}`, i.token, { helloMs: 8000 });
-        (await import('./ai/providers.js')).setOllamaGateway(`http://127.0.0.1:${i.port}`, i.token);
         return { app: true, ok: true, attempts: agentState.attempts };
       } catch (e) {
         lastErr = e.message;
@@ -85,7 +84,7 @@ export const agentClient = {
     agentState.error = '';
     try {
       const hello = await call('GET', '/hello', undefined, { auth: false, ms: helloMs });
-      if (hello.agent !== 'ccc-desktop-agent') throw new Error('Unter dieser Adresse läuft kein CARVIS-Agent.');
+      if (hello.agent !== 'ccc-desktop-agent') throw new Error('Unter dieser Adresse läuft kein CARVIS-CORE-Agent.');
       agentState.info = hello;
       agentState.perms = await call('GET', '/perms');
       agentState.stopped = !!agentState.perms.stopped;
@@ -120,6 +119,11 @@ export const agentClient = {
   confirm: (id) => call('POST', '/action/confirm', { id }),
   cancel: (id) => call('POST', '/action/cancel', { id }),
   log: () => call('GET', '/log'),
+  // v1.6 (D-071): Gratis-Brücke (Standardbrowser öffnen, nur chatgpt.com/claude.ai) und Gehirn-Ordner (Obsidian-kompatibel, .md)
+  openUrl: (url) => call('POST', '/bridge/open', { url }),
+  vaultInfo: () => call('GET', '/brain/info'),
+  vaultPush: (notes) => call('POST', '/brain/push', { notes }, { ms: 30000 }),
+  vaultPull: (since = 0) => call('GET', `/brain/pull?since=${encodeURIComponent(since)}`, undefined, { ms: 30000 }),
   // Selbstreparatur: kurze Erreichbarkeitsprüfung (ohne Token) und kontrollierter Neustart des integrierten Agenten (nur Windows-App)
   ping: () => call('GET', '/hello', undefined, { auth: false, ms: 5000 }),
   async restartApp() {

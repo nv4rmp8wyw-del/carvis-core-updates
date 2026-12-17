@@ -77,6 +77,7 @@ function seed() {
     documents: [],
     previews: [],
     memory: [],
+    brain: { notes: [{ id: 'welcome', title: seedT('brain.welcomeTitle'), body: seedT('brain.welcomeBody'), tags: ['start'], created: now, updated: now }], migrated: now }, // v1.6 (D-071): Gehirn – verknüpfte Markdown-Notizen
     finance: { items: [], shopping: [] },
     experts: [],
     aiLog: [],
@@ -101,6 +102,27 @@ function migrate(s, { gpt = true } = {}) {
   // D-053: Versionen vor dem Sprachsystem waren nur deutsch – bestehende Nutzer behalten Deutsch, neue starten auf Englisch
   if (s.settings && !('uiLang' in old)) old.uiLang = 'de';
   if (gpt) migrateGpt(s);
+  migrateBrain(s);
+  return s;
+}
+
+/** v1.6 (D-071): Dokumente und Gedächtnis-Einträge werden EINMALIG als Notizen ins Gehirn übernommen.
+ *  Nicht-destruktiv: die Originallisten (s.documents, s.memory) bleiben unverändert erhalten. */
+export function migrateBrain(s) {
+  if (!s) return s;
+  s.brain ||= { notes: [], migrated: 0 };
+  s.brain.notes ||= [];
+  if (s.brain.migrated) return s;
+  const now = Date.now();
+  const have = new Set(s.brain.notes.map((n) => n.id));
+  const add = (n) => { if (!have.has(n.id)) { s.brain.notes.push(n); have.add(n.id); } };
+  (s.documents || []).forEach((d) => add({ id: `doc-${d.id}`, title: String(d.title || 'Dokument').slice(0, 120), body: String(d.content || ''), tags: ['dokument'], created: d.created || now, updated: d.updated || now, source: 'documents' }));
+  // Erinnerungen sammelt das Gehirn in EINER Notiz „Über mich“ (feste id 'about-me'), je Erinnerung eine Zeile
+  const mem = (s.memory || []).filter((m) => m && m.text);
+  if (mem.length && !have.has('about-me')) add({ id: 'about-me', title: seedT('brain.aboutMe'), body: mem.slice().reverse().map((m) => `- ${String(m.text).replace(/\n+/g, ' ')}`).join('\n'), tags: ['erinnerung'], created: Math.min(...mem.map((m) => m.created || now)), updated: now, source: 'memory' });
+  // Bestandsnutzer: einmalig dieselbe Willkommensnotiz wie bei Neuinstallation (fester id, nie doppelt)
+  if (!have.has('welcome')) add({ id: 'welcome', title: seedT('brain.welcomeTitle'), body: seedT('brain.welcomeBody'), tags: ['start'], created: now, updated: now });
+  s.brain.migrated = now;
   return s;
 }
 
@@ -138,6 +160,7 @@ function load() {
     if (needsGpt) {
       try { if (!localStorage.getItem(BACKUP_KEY)) localStorage.setItem(BACKUP_KEY, JSON.stringify({ ts: Date.now(), reason: 'gpt-migration', state: raw })); backedUp = true; } catch { backedUp = false; }
     }
+    seedLang = parsed.settings?.uiLang || null; // Titel neuer Notizen (Migration) in der Sprache des Nutzers
     const data = migrate(parsed, { gpt: backedUp });
     seedLang = data.settings?.uiLang || null;
     const base = seed();
@@ -146,6 +169,7 @@ function load() {
       ...data,
       settings: { ...defaultSettings(), ...(data.settings || {}) },
       finance: { items: [], shopping: [], ...(data.finance || {}) },
+      brain: { notes: [], migrated: 0, ...(data.brain || {}) },
     };
   } catch {
     return seed();
@@ -234,6 +258,12 @@ export const actions = {
     const m = { id: uid(), ts: Date.now(), ...msg };
     store.update((s) => s.messages.push(m));
     return m;
+  },
+  /** v1.5: eigene Nachricht bearbeiten – Verlauf ab dieser Nachricht entfernen (neue Antwort folgt), Rückgabe: entfernte Anzahl. */
+  truncateFrom(id) {
+    let n = 0;
+    store.update((s) => { const i = s.messages.findIndex((m) => m.id === id); if (i >= 0) { n = s.messages.length - i; s.messages = s.messages.slice(0, i); } });
+    return n;
   },
   clearChat() {
     store.update((s) => (s.messages = []), { text: 'Chatverlauf gelöscht', icon: 'chat' });
@@ -346,6 +376,12 @@ export const actions = {
     const m = { id: uid(), text: text.trim(), created: Date.now() };
     store.update((s) => s.memory.unshift(m), { text: 'Neue Erinnerung gespeichert', icon: 'memory' });
     return m;
+  },
+  /** v1.4: Erinnerung bearbeiten (nur Text; Erstellungsdatum bleibt, Änderungszeit wird vermerkt). */
+  updateMemory(id, text) {
+    const v = String(text || '').trim().slice(0, 300);
+    if (!v) return;
+    store.update((s) => { const m = s.memory.find((x) => x.id === id); if (m) { m.text = v; m.edited = Date.now(); } });
   },
   deleteMemory(id) {
     store.update((s) => (s.memory = s.memory.filter((x) => x.id !== id)));

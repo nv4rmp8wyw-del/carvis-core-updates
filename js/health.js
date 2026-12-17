@@ -19,10 +19,6 @@ export const STATUS_LED = { ok: 'ok', checking: 'idle', detected: 'warn', repair
 // Klassifikation: Bereich, Schweregrad, betroffene Funktionen, Empfehlung für den Nutzer
 const cls = (code, sev) => ({ sev, get area() { return t(`hc.${code}.area`); }, get affects() { return t(`hc.${code}.affects`); }, get advice() { return t(`hc.${code}.advice`); } });
 export const CLASSES = {
-  'ollama-down': cls('ollama-down', 'error'),
-  'model-missing': cls('model-missing', 'warn'),
-  'model-error': cls('model-error', 'warn'),
-  'model-switch-failed': cls('model-switch-failed', 'warn'),
   'agent-timeout': cls('agent-timeout', 'error'),
   'agent-disconnected': cls('agent-disconnected', 'error'),
   'offline': cls('offline', 'info'),
@@ -52,7 +48,7 @@ const H = {
   stopped: false,         // Not-Stopp: keine Reparaturen
   timer: null,
   subs: new Set(),
-  deps: {},               // von app.js: { toast, agentClient, agentState, inApp, autoConnectApp, voice, providers, mm, rerender }
+  deps: {},               // von app.js: { toast, agentClient, agentState, inApp, autoConnectApp, voice, rerender }
   queue: [],              // lesende Anfragen, die nach der Wiederverbindung wiederholt werden
 };
 
@@ -322,7 +318,7 @@ export function diagnosticReport({ description = '', kind = 'Fehler', includeLog
     beschreibung: redact(description).slice(0, 2000),
     status: STATUS[overall()],
     agent: { verbunden: !!d.agentState?.connected, version: d.agentState?.info?.version || null, notStopp: !!d.agentState?.stopped },
-    modelle: st.experts.map((e) => ({ anbieter: e.provider, modell: redact(e.model), aktiv: !!e.enabled, status: e.status || 'unbekannt' })),
+    gehirn: { notizen: (st.brain?.notes || []).length },
     sprache: { ausgabe: !!d.voice?.ttsSupported, eingabe: !!d.voice?.sttSupported, engine: d.voice?.sttEngine || '' },
     selbstreparatur: { automatisch: H.auto, notStopp: H.stopped },
     probleme: health.issues.map((i) => ({ code: i.code, bereich: i.area, status: STATUS[i.status], anzahl: i.count, versuche: i.attempts, ursache: i.cause, zuletzt: new Date(i.last).toISOString(), verlauf: i.hist.slice(-6).map((h) => `${new Date(h.t).toISOString().slice(11, 19)} ${h.text}`) })),
@@ -359,105 +355,7 @@ export function startHealth(deps) {
 // ---------------------------------------------------------------- Prüfungen und Reparaturen der Bereiche
 function installChecks(d) {
   const st = () => store.get();
-  const ollamaExperts = () => st().experts.filter((e) => e.provider === 'ollama' && e.enabled);
-  const usesOllama = () => ollamaExperts().length > 0; // nur überwachen, wenn wirklich ein lokales Modell genutzt wird (keine unnötigen Warnungen)
-
-  // Ollama + Modelle
-  addCheck({
-    id: 'ollama', get label() { return t('hc.chk.ollama'); }, interval: 60000, timeout: 20000, clears: ['ollama-down', 'model-missing'], when: usesOllama,
-    async run() {
-      const o = await d.mm.ollamaState();
-      if (!o.running) return { ok: false, code: 'ollama-down', cause: t('hc.ollamaDown') + (o.error ? ` (${o.error})` : '') };
-      const names = new Set(o.installed.map((m) => m.name));
-      const missing = ollamaExperts().filter((e) => !names.has(e.model) && !names.has(`${e.model}:latest`));
-      return [{ ok: true }, ...missing.map((e) => ({ ok: false, code: 'model-missing', subject: e.model, cause: t('hc.modelMissing', { m: e.model }) }))];
-    },
-  });
-  addRepair('ollama-down', {
-    get label() { return t('hc.rep.ollama'); }, risk: 'safe', reversible: true, maxAttempts: 2, timeout: 30000,
-    async run() {
-      for (const wait of [0, 1500, 4000]) { if (wait) await new Promise((r) => setTimeout(r, wait)); const o = await d.mm.ollamaState(); if (o.running) break; }
-      await d.mm.connectInstalled().catch(() => 0);
-      await d.mm.snapshot({ fresh: true }).catch(() => null);
-      return { text: t('hc.ollamaBack') };
-    },
-    async verify() { return (await d.mm.ollamaState()).running; },
-  });
-  const alternatives = async (bad) => { const o = await d.mm.ollamaState(); return o.installed.map((m) => m.name).filter((n) => n !== bad); };
-  // Nur das eine Ersatzmodell verbinden/aktivieren und das defekte abwählen – Rückgängig stellt genau den Vorzustand her
-  const switchTo = async (bad, alt) => {
-    const before = st().experts.filter((e) => e.provider === 'ollama').map((e) => ({ id: e.id, enabled: e.enabled }));
-    let added = null;
-    if (!st().experts.some((e) => e.provider === 'ollama' && e.model === alt)) {
-      const ex = d.providers.makeExpert({ provider: 'ollama', vendorKey: 'ollama', model: alt, label: `${alt} · Ollama`, cost: 'free', local: true });
-      actions.upsertExpert(ex); added = ex.id;
-    }
-    st().experts.filter((e) => e.provider === 'ollama').forEach((e) => {
-      if (e.model === bad && e.enabled) actions.updateExpert(e.id, { enabled: false });
-      if (e.model === alt && !e.enabled) actions.updateExpert(e.id, { enabled: true });
-    });
-    return async () => {
-      before.forEach((b) => actions.updateExpert(b.id, { enabled: b.enabled }));
-      if (added) actions.removeExpert(added);
-    };
-  };
-  const altRepair = (k) => ({
-    get label() { return t(k); }, risk: 'consent', reversible: true, maxAttempts: 2, timeout: 20000,
-    async run(it) {
-      const alts = await alternatives(it.subject);
-      if (!alts.length) throw new Error(t('hc.noAlt'));
-      it.alt = alts[0];
-      const undoFn = await switchTo(it.subject, alts[0]);
-      return { text: t('hc.switched', { m: alts[0] }), undo: undoFn, undoLabel: t('hc.useAgain', { m: it.subject }) };
-    },
-    async verify(it) {
-      const ex = st().experts.find((e) => e.provider === 'ollama' && e.model === it.alt);
-      if (!ex || !ex.enabled) return false;
-      await (await import('./ai/busy.js')).answering.idle();
-      const r = await d.providers.callExpert(ex, [{ role: 'user', content: 'Antworte nur mit OK.' }], st().settings, { timeout: 120000, maxTokens: 32 });
-      return !!(r && r.content);
-    },
-  });
-  addRepair('model-missing', altRepair('hc.rep.alt'));
-  addRepair('model-switch-failed', altRepair('hc.rep.switch'));
-  addRepair('model-error', {
-    get label() { return t('hc.rep.model'); }, risk: 'safe', reversible: true, maxAttempts: 2, timeout: 150000,
-    async run(it) {
-      const o = await d.mm.ollamaState();
-      if (!o.running) throw new Error(t('hc.ollamaDown'));
-      if (!o.installed.some((m) => m.name === it.subject || m.name === `${it.subject}:latest`)) throw new Error(t('hc.notInstalled'));
-      const hw = await d.mm.detectHardware().catch(() => ({}));
-      if (hw.ramGB && o.loaded.length > 1) for (const m of o.loaded) if (m.name !== it.subject) await d.mm.setLoaded(m.name, false).catch(() => {});
-      await d.mm.setLoaded(it.subject, false).catch(() => {});
-      const ex = st().experts.find((e) => e.provider === 'ollama' && e.model === it.subject);
-      if (ex) actions.updateExpert(ex.id, { status: 'unknown', lastError: '' });
-      return { text: t('hc.unloaded') };
-    },
-    async verify(it) {
-      const ex = st().experts.find((e) => e.provider === 'ollama' && e.model === it.subject);
-      if (!ex) return false;
-      await (await import('./ai/busy.js')).answering.idle();
-      const r = await d.providers.callExpert(ex, [{ role: 'user', content: 'Antworte nur mit OK.' }], st().settings, { timeout: 120000, maxTokens: 32 });
-      return !!(r && r.content);
-    },
-  });
-
-  // Modellstatus aus dem Store (ereignisgesteuert, keine Abfrage): ein aktives lokales Modell meldet Fehler
-  let scanT = null;
-  // 4.1: nur das AKTIVE Modell (bestätigt per Testprompt oder manuell gewählt) ist ein Problem für den Nutzer.
-  // Ein anderes installiertes, defektes Modell wird im Bereich KI-Modelle als „Fehlerhaft“ gezeigt – ohne Warnung.
-  const activeModel = () => { const s = st().settings; if (s.modelChoice && s.modelChoice !== 'auto') return st().experts.find((x) => x.id === s.modelChoice)?.model || ''; return s.aiAuto?.verifiedAt ? s.aiAuto.model : ''; };
-  const scanModels = () => {
-    const act = activeModel();
-    for (const e of st().experts) {
-      if (e.provider !== 'ollama' || !e.enabled) continue;
-      if (act && e.model !== act) { const it = H.issues.get(keyOf('model-error', e.model)); if (it && !['fixed', 'ok'].includes(it.status)) clear(it.key, t('hc.notActive')); continue; }
-      const key = keyOf('model-error', e.model);
-      if (e.status === 'error') { const it = H.issues.get(key); if (!it || ['fixed', 'ok'].includes(it.status)) report('model-error', { subject: e.model, cause: `Modell „${e.model}“ meldet einen Fehler: ${e.lastError || 'unbekannt'}` }); }
-      else if (e.status === 'ok') clear(key, t('hc.modelBack'));
-    }
-  };
-  store.subscribe(() => { clearTimeout(scanT); scanT = setTimeout(scanModels, 500); });
+  // v1.6 (D-071): keine lokalen Modelle mehr – Ollama-/Modellprüfungen entfallen.
 
   // Windows-Agent
   addCheck({
@@ -479,7 +377,7 @@ function installChecks(d) {
       await d.agentClient.restartApp();
       return { text: t('hc.agentRestarted') };
     },
-    async verify() { if (!d.agentState.connected) return false; await d.agentClient.ping(); await d.agentClient.refreshPerms(); d.providers.ollamaViaAgent(); return true; },
+    async verify() { if (!d.agentState.connected) return false; await d.agentClient.ping(); await d.agentClient.refreshPerms(); return true; },
   };
   addRepair('agent-timeout', agentRepair);
   addRepair('agent-disconnected', agentRepair);

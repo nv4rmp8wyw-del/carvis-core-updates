@@ -11,7 +11,8 @@ import { agentClient } from '../agent-client.js';
 import { health } from '../health.js';
 import { displayVersion, VERSION } from '../version.js';
 
-const verified = (st) => st.experts.filter((e) => e.enabled && e.status === 'ok').length;
+import * as B from '../brain.js';
+import { anyBridge } from '../bridge.js';
 const yes = (b) => tr(b ? 'mr.yes' : 'mr.no');
 const agentLine = () => ({ k: tr('mr.s.agent'), v: agentClient.connected ? tr('mr.s.agentOn') : tr('mr.s.agentOff'), led: agentClient.connected ? 'ok' : 'warn' });
 
@@ -23,29 +24,29 @@ export const CATS = [
   { id: 'perf', icon: 'chart', items: [['perf.overview', '#/perf'], ['perf.system', '#/perf/system'], ['perf.disk', '#/perf/disk'], ['perf.procs', '#/perf/procs'], ['perf.autostart', '#/perf/autostart'], ['perf.power', '#/perf/opt'], ['perf.net', '#/perf/net'], ['perf.findings', '#/perf/findings']],
     status: () => [agentLine(), { k: tr('mr.s.cores'), v: String(navigator.hardwareConcurrency || '–') }, { k: tr('mr.s.ram'), v: navigator.deviceMemory ? `≥ ${navigator.deviceMemory} GB` : '–' }],
     tips: () => (agentClient.connected ? [tr('mr.tip.measure')] : [tr('mr.tip.agent')]), restore: 'mr.r.perf' },
-  { id: 'gaming', icon: 'sparkle', href: '#/gaming' },
+  { id: 'gaming', icon: 'sparkle', href: '#/gaming', status: () => [agentLine()] }, // v1.4: keine leere Kachel
   { id: 'net', icon: 'globe', items: [['net.test', '#/perf/net'], ['net.agent', '#/computer'], ['net.privacy', '#/settings/datenschutz']],
     status: () => [{ k: tr('mr.s.online'), v: yes(navigator.onLine), led: navigator.onLine ? 'ok' : 'danger' }, { k: tr('mr.s.conn'), v: navigator.connection?.effectiveType ? navigator.connection.effectiveType.toUpperCase() : '–' }, { k: tr('mr.s.baseline'), v: store.get().settings.netBaseline ? new Date(store.get().settings.netBaseline.ts).toLocaleDateString() : '–' }],
     tips: () => [tr('mr.tip.net')] },
-  { id: 'projects', icon: 'project', items: [['files.projects', '#/projects'], ['files.previews', '#/previews'], ['files.memory', '#/memory'], ['ai.chat', '#/chat']],
-    status: (st) => [{ k: tr('mr.s.projects'), v: String(st.projects.length) }, { k: tr('mr.s.memory'), v: String(st.memory.length) }],
+  { id: 'projects', icon: 'project', items: [['files.projects', '#/projects'], ['files.previews', '#/previews'], ['brain.notes', '#/brain'], ['ai.chat', '#/chat']],
+    status: (st) => [{ k: tr('mr.s.projects'), v: String(st.projects.length) }, { k: tr('mr.s.notes'), v: String(B.notes().length) }],
     tips: () => [], restore: 'mr.r.backup' },
   { id: 'tasks', icon: 'task', items: [['files.tasks', '#/tasks'], ['agents.auto', '#/ucc']],
     status: (st) => [{ k: tr('mr.s.openTasks'), v: String(st.tasks.filter((x) => !x.done).length) }, { k: tr('mr.s.doneTasks'), v: String(st.tasks.filter((x) => x.done).length) }],
     tips: (st) => (st.tasks.some((x) => !x.done && x.priority === 'hoch') ? [tr('mr.tip.urgent')] : []), restore: 'mr.r.backup' },
-  { id: 'files', icon: 'doc', items: [['files.docs', '#/documents'], ['files.agent', '#/computer'], ['files.memory', '#/memory']],
-    status: (st) => [{ k: tr('mr.s.docs'), v: String((st.documents || []).length) }, agentLine()],
+  { id: 'files', icon: 'doc', items: [['brain.notes', '#/brain'], ['files.agent', '#/computer'], ['brain.io', '#/brain']],
+    status: () => [{ k: tr('mr.s.notes'), v: String(B.notes().length) }, agentLine()],
     tips: () => (agentClient.connected ? [] : [tr('mr.tip.agent')]), restore: 'mr.r.backup' },
-  { id: 'ai', icon: 'core', items: [['ai.center', '#/models'], ['ai.chat', '#/chat'], ['ai.privacy', '#/settings/datenschutz'], ['ai.settings', '#/settings/ki']],
-    status: (st) => [{ k: tr('mr.s.verified'), v: String(verified(st)), led: verified(st) ? 'ok' : 'warn' }, { k: tr('mr.s.setup'), v: String(st.experts.filter((e) => e.enabled).length) }, { k: tr('mr.s.mode'), v: tr(st.settings.modelChoice && st.settings.modelChoice !== 'auto' ? 'mr.s.fixed' : 'mr.s.auto') }],
-    tips: (st) => (verified(st) ? [] : [tr('mr.tip.ai')]) },
+  { id: 'brain', icon: 'memory', items: [['brain.notes', '#/brain'], ['brain.graph', '#/brain/graph'], ['brain.connect', '#/connect'], ['ai.chat', '#/chat']],
+    status: () => [{ k: tr('mr.s.notes'), v: String(B.notes().length), led: 'ok' }, { k: tr('mr.s.links'), v: String(B.graph({ missing: false }).edges.length) }, { k: tr('mr.s.bridge'), v: yes(anyBridge()), led: anyBridge() ? 'ok' : undefined }],
+    tips: () => [tr('mr.tip.brain')] },
   { id: 'agents', icon: 'layers', items: [['agents.list', '#/agents'], ['agents.computer', '#/computer']],
     status: () => [agentLine()], tips: () => [tr('mr.tip.consent')], restore: 'mr.r.undo' },
   { id: 'automation', icon: 'bolt', items: [['agents.auto', '#/ucc'], ['auto.history', '#/perf/history'], ['agents.list', '#/agents']],
     status: () => [agentLine()], tips: () => [tr('mr.tip.consent')], restore: 'mr.r.undo' },
-  { id: 'security', icon: 'lock', items: [['sec.privacy', '#/settings/datenschutz'], ['sec.models', '#/models'], ['sec.agent', '#/computer'], ['sec.diag', '#/health']],
-    status: (st) => [{ k: tr('mr.s.external'), v: String(Object.values(st.consents || {}).filter(Boolean).length) }, { k: tr('mr.s.paid'), v: yes(!!st.settings.allowPaid), led: st.settings.allowPaid ? 'warn' : 'ok' }, { k: tr('mr.s.shareMem'), v: yes(!!st.settings.shareMemoryExternal), led: st.settings.shareMemoryExternal ? 'warn' : 'ok' }],
-    tips: (st) => (Object.values(st.consents || {}).some(Boolean) ? [tr('mr.tip.consents')] : []) },
+  { id: 'security', icon: 'lock', items: [['sec.privacy', '#/settings/datenschutz'], ['brain.connect', '#/connect'], ['sec.agent', '#/computer'], ['sec.diag', '#/health']],
+    status: () => [{ k: tr('mr.s.paid'), v: yes(false), led: 'ok' }, { k: tr('mr.s.bridge'), v: yes(anyBridge()) }],
+    tips: () => [tr('mr.tip.free')] },
   { id: 'voice', icon: 'speak', items: [['voice.settings', '#/settings/sprache'], ['voice.carvis', '#/carvis']],
     status: (st) => [{ k: tr('mr.s.tts'), v: yes('speechSynthesis' in window) }, { k: tr('mr.s.stt'), v: yes(!!(window.SpeechRecognition || window.webkitSpeechRecognition)) }, { k: tr('mr.s.voiceOut'), v: yes(!!st.settings.voiceOutput) }],
     tips: () => [tr('mr.tip.mic')] },
@@ -59,7 +60,7 @@ export const CATS = [
 ];
 
 // Gruppen der Übersicht (Productivity Hybrid): klare Hierarchie statt einer langen Kachelwand
-export const GROUPS = [['system', ['pc', 'perf', 'gaming', 'net', 'diag']], ['ai', ['ai', 'agents', 'automation', 'voice']], ['work', ['projects', 'tasks', 'files', 'business', 'finance']], ['safe', ['security', 'tools']]];
+export const GROUPS = [['system', ['pc', 'perf', 'gaming', 'net', 'diag']], ['ai', ['brain', 'agents', 'automation', 'voice']], ['work', ['projects', 'tasks', 'files', 'business', 'finance']], ['safe', ['security', 'tools']]];
 const SETTINGS = { ai: '#/settings/ki', voice: '#/settings/sprache', security: '#/settings/datenschutz', net: '#/settings/datenschutz', tools: '#/design' };
 const catHref = (c) => c.href || `#/more/${c.id}`;
 const title = (c) => tr(`mr.c.${c.id}`);

@@ -5,7 +5,7 @@ const RULES = [
   { kind: 'payment', re: /(überweis|bezahl|zahle\b|zahlung|kaufe?\b|kaufen|bestell|buche\b|buchung)/, title: 'Einkauf / Zahlung vorbereiten',
     steps: ['Artikel bzw. Leistung und Anbieter festlegen', 'Preis, Versandkosten und Gesamtbetrag prüfen', 'Empfänger / Shop auf Seriosität prüfen', 'Zahlungsart wählen (du selbst, auf der Seite des Anbieters)', 'Bestellung selbst bestätigen'],
     risks: [['Betrug / Fake-Shop', 'hoch', 'Impressum, Bewertungen und Zahlungsarten prüfen'], ['Unerwartete Zusatzkosten', 'mittel', 'Gesamtbetrag vor dem Bestätigen lesen']],
-    note: 'CARVIS bezahlt und kauft nie selbst. Auch nach Freigabe braucht jede Geldaktion eine gesonderte Einzelbestätigung (in dieser Version nicht implementiert, wird blockiert).' },
+    note: 'CC bezahlt und kauft nie selbst. Auch nach Freigabe braucht jede Geldaktion eine gesonderte Einzelbestätigung (in dieser Version nicht implementiert, wird blockiert).' },
   { kind: 'trading', re: /(trading|trade\b|aktie|aktien|krypto|bitcoin|etf|order\b|depot)/, title: 'Trading: Analyse und Risikoszenarien',
     steps: ['Ziel, Zeithorizont und maximal tragbaren Verlust festlegen', 'Positionsgröße aus Risiko pro Trade berechnen (Finanzen-Ansicht)', 'Szenarien durchrechnen: Gewinn, Verlust, Seitwärts', 'Gebühren und Steuern berücksichtigen', 'Entscheidung und Order selbst beim Broker treffen'],
     risks: [['Totalverlust möglich', 'hoch', 'Nur Geld einsetzen, das du entbehren kannst'], ['Emotionale Entscheidungen', 'mittel', 'Regeln vorher schriftlich festlegen']],

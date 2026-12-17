@@ -5,11 +5,15 @@ import { icon, confirmDialog, toast } from '../ui.js';
 import { actions, store } from '../store.js';
 import { voice } from '../voice.js';
 import { VERSION, displayVersion } from '../version.js';
-import { modelMenu, modelLabel } from './talk.js';
-import { applyTheme } from '../theme.js';
+import { BRIDGES, bridgeOn } from '../bridge.js';
+import { notes } from '../brain.js';
+import { applyTheme, normalizeTheme, STYLES } from '../theme.js';
 import { t, lang, setLang, langInfo, LANGS } from '../i18n.js';
 
 const GENDER = { alle: 'set.genderAll', weiblich: 'set.genderF', männlich: 'set.genderM' };
+
+// Stil-Namen (wörtlich, damit test-i18n sie findet)
+const STYLE_TXT = { nexus: ['style.nexus', 'style.nexus.d'], aurora: ['style.aurora', 'style.aurora.d'], lagune: ['style.lagune', 'style.lagune.d'], sunset: ['style.sunset', 'style.sunset.d'] };
 
 export default {
   id: 'settings',
@@ -23,7 +27,7 @@ export default {
     const langVoices = voice.voices().filter((v) => v.lang?.startsWith(prefix));
     const voices = voice.voices().filter((v) => (st.voiceAllLangs || v.lang?.startsWith(prefix)) && (gF === 'alle' || voice.guessGender(v.name) === gF));
     const light = document.documentElement.dataset.theme === 'light';
-    const ok = s.experts.filter((e) => e.enabled && e.status === 'ok').length;
+    const on = Object.values(BRIDGES).filter((b) => bridgeOn(b.id));
     const adv = (body) => `<details class="adv"><summary>${t('common.advanced')}</summary><div class="adv-body">${body}</div></details>`;
     const sw = (key, label, extra = '') => `<label class="switch"><input type="checkbox" data-set="${key}" ${st[key] ? 'checked' : ''}><span></span> ${label}${extra}</label>`;
     const sttTag = voice.sttEngine === 'agent' ? t('set.sttLocalTag') : voice.sttSupported ? t('set.browser') : t('set.sttNoneTag');
@@ -41,16 +45,18 @@ export default {
           <button class="seg-btn${light ? ' on' : ''}" role="radio" aria-checked="${light}" data-act="set-mode" data-mode="light">${icon('sun')} ${t('set.light')}</button>
           <button class="seg-btn${light ? '' : ' on'}" role="radio" aria-checked="${!light}" data-act="set-mode" data-mode="dark">${icon('moon')} ${t('set.dark')}</button>
         </div>
+        <p class="small muted" style="margin:14px 0 0">${t('set.style')}</p>
+        <div class="style-pick" role="radiogroup" aria-label="${esc(t('set.style'))}">${STYLES.map((id) => { const cur = normalizeTheme(st.theme).style === id; return `<button type="button" class="style-opt${cur ? ' on' : ''}" role="radio" aria-checked="${cur}" data-act="set-style" data-style="${id}"><span class="style-sw" data-s="${id}"></span><b>${esc(t(STYLE_TXT[id][0]))}</b><small>${esc(t(STYLE_TXT[id][1]))}</small></button>`; }).join('')}</div>
         <label class="field">${t('set.nameQ')}<input data-set="userName" value="${esc(st.userName)}" maxlength="30" placeholder="${esc(t('set.namePh'))}"></label>
         ${adv(`${sw('reduceMotion', t('set.reduceMotion'))}
           <button class="btn btn-ghost btn-sm" data-go="#/design">${t('set.colors')}</button>`)}
       </section>
 
       <section class="card" data-sec="ki">
-        <header class="card-head"><h2>${icon('core')} ${t('set.ai')}</h2><span class="tag ${ok ? 'tag-ok' : 'tag-warn'}">${ok ? t('set.aiReady', { n: ok }) : t('set.aiNot')}</span></header>
-        <div class="row-actions"><button class="btn" data-act="set-model">${esc(t('dash.model', { m: '' }).trim())} <b data-set-model>${esc(modelLabel(s))}</b></button></div>
-        <p class="muted small">${t('set.autoHint')}</p>
-        ${adv(`<button class="btn btn-ghost btn-sm" data-go="#/models">${icon('plug')} ${t('set.manage')}</button>`)}
+        <header class="card-head"><h2>${icon('memory')} ${t('set.brainAi')}</h2><span class="tag tag-ok">${esc(t('brain.count', { n: notes().length }))}</span></header>
+        <p class="muted small">${esc(t('set.brainAiHint'))}</p>
+        <p class="small">${esc(t('set.bridgeState', { s: on.length ? on.map((b) => b.name).join(', ') : t('cc.s.optional') }))}</p>
+        <div class="row-actions"><button class="btn" data-go="#/brain">${icon('memory')} ${t('nav.brain')}</button><button class="btn btn-ghost" data-go="#/connect">${icon('plug')} ${t('nav.connect')}</button></div>
       </section>
 
       <section class="card" data-sec="sprache">
@@ -126,6 +132,13 @@ export default {
       try { await window.__TAURI__.autostart[act === 'autostart-on' ? 'enable' : 'disable'](); toast(t(act === 'autostart-on' ? 'set.autostartOnDone' : 'set.autostartOffDone'), 'info'); }
       catch (e) { toast(t('set.autostartFail', { e: e?.message || e }), 'danger'); }
     }
+    if (act === 'set-style') {
+      actions.setSettings({ theme: { ...(s.theme || {}), style: el.dataset.style } });
+      applyTheme(store.get().settings.theme);
+      document.dispatchEvent(new Event('cc-theme'));
+      ctx.rerender();
+      return;
+    }
     if (act === 'set-mode') {
       actions.setSettings({ theme: { ...(s.theme || {}), mode: el.dataset.mode } });
       applyTheme(store.get().settings.theme);
@@ -133,7 +146,6 @@ export default {
       ctx.rerender();
       return;
     }
-    if (act === 'set-model') { modelMenu(el, () => { const b = document.querySelector('[data-set-model]'); if (b) b.textContent = modelLabel(store.get()); }); return; }
     if (act === 'tts-test') ctx.speak(t('set.testVoiceText'));
     if (act === 'data-export') download(`ccc-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(store.get(), null, 2), 'application/json');
     if (act === 'data-reset' && (await confirmDialog(t('set.resetAsk'), { ok: t('set.resetOk') }))) {

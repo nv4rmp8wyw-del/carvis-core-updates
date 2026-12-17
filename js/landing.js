@@ -24,7 +24,7 @@ function html() {
       <a class="lp-brand" href="#/" aria-label="CARVIS CORE"><img src="icons/cc-orb-128.png" alt="" width="34" height="34"><b>CARVIS CORE</b></a>
       <nav class="lp-nav" aria-label="${esc(t('lp.navAria'))}">
         <a href="#lp-features" data-lp-jump="lp-features">${esc(t('lp.navFeatures'))}</a>
-        <a href="#/carvis">CARVIS</a>
+        <a href="#/carvis">CC</a>
         <a href="#lp-download" data-lp-jump="lp-download">${esc(t('lp.navDownload'))}</a>
       </nav>
       <div class="lp-tools">
@@ -50,7 +50,7 @@ function html() {
       <div class="lp-grid">${FEATURES.map(([ic, k]) => `<article class="lp-card">${icon(ic)}<h3>${esc(t(`lp.${k}`))}</h3><p>${esc(t(`lp.${k}d`))}</p></article>`).join('')}</div>
     </section>
     <section class="lp-section lp-carvis">
-      <h2>CARVIS</h2>
+      <h2>CC</h2>
       <p>${esc(t('lp.carvisText'))}</p>
       <a class="btn btn-primary" href="#/carvis">${esc(t('lp.openWeb'))}</a>
     </section>

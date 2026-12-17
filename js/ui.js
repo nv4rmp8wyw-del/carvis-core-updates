@@ -205,12 +205,12 @@ export function userBubble(text = '') {
 
 export function renderMessage(m, { compact = false } = {}) {
   if (m.role === 'user') {
-    return `<div class="msg msg-user" data-id="${m.id}"><div class="bubble">${userBubble(m.text)}</div>${compact ? '' : `<time>${fmtTime(m.ts)}</time>`}</div>`;
+    return `<div class="msg msg-user" data-id="${m.id}"><div class="bubble">${userBubble(m.text)}</div>${compact ? '' : `<div class="msg-tools msg-tools-user"><button class="tool" data-act="edit-msg" data-id="${m.id}" title="${t('msg.edit')}" aria-label="${t('msg.edit')}">${icon('doc')}</button><time>${fmtTime(m.ts)}</time></div>`}</div>`;
   }
   const src = SOURCE[m.source] || SOURCE.system;
   const label = (m.source === 'llm' || m.source === 'collab') && m.model ? `${src.label} · ${m.model}` : src.label;
   return `<div class="msg msg-ai ${m.error ? 'msg-error' : ''}" data-id="${m.id}">
-    <div class="msg-head"><span class="avatar" aria-hidden="true"></span><b>CARVIS</b><span class="src ${src.cls}" title="${src.title}">${esc(label)}</span>${compact ? '' : `<time>${fmtTime(m.ts)}</time>`}</div>
+    <div class="msg-head"><span class="avatar" aria-hidden="true"></span><b>CC</b><span class="src ${src.cls}" title="${src.title}">${esc(label)}</span>${compact ? '' : `<time>${fmtTime(m.ts)}</time>`}</div>
     <div class="bubble">${md(m.text)}${renderBlocks(compact ? (m.blocks || []).filter((b) => b.type === 'notice') : m.blocks)}</div>
     ${compact
       ? (m.blocks?.length ? `<button class="link-btn" data-go="#/chat">${t('msg.details')}</button>` : '')
@@ -223,6 +223,6 @@ export function renderMessage(m, { compact = false } = {}) {
 }
 
 export function thinkingBubble(stage = '', partial = '') {
-  return `<div class="msg msg-ai msg-thinking"><div class="msg-head"><span class="avatar"></span><b>CARVIS</b><span class="src src-sys">${partial ? t('msg.answering') : t('msg.working')}</span><button class="link-btn" data-act="stop-answer" title="${t('msg.stopTitle')}">${t('carvis.stop')}</button></div>
+  return `<div class="msg msg-ai msg-thinking"><div class="msg-head"><span class="avatar"></span><b>CC</b><span class="src src-sys">${partial ? t('msg.answering') : t('msg.working')}</span><button class="link-btn" data-act="stop-answer" title="${t('msg.stopTitle')}">${t('carvis.stop')}</button></div>
     <div class="bubble"><div class="stream">${partial ? md(partial) : ''}</div>${partial ? '' : '<span class="dots"><i></i><i></i><i></i></span>'}${stage && !partial ? `<span class="stage">${esc(stage)}</span>` : ''}</div></div>`;
 }
