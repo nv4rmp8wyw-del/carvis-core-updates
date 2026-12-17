@@ -149,7 +149,10 @@ jobs:
         run: |
           set -e
           for f in $(git ls-files 'js/*.js' 'js/**/*.js' 'sw.js'); do node --input-type=module --check < "$f" || { echo "Syntaxfehler: $f"; exit 1; }; done
-          node tools/test-free-router.cjs
+          # v1.6 (D-071): Router-Test gibt es nur bis v1.5; ab v1.6 Kostenschutz- und Gehirn-Test
+          if [ -f tools/test-free-router.cjs ]; then node tools/test-free-router.cjs; fi
+          if [ -f tools/test-costguard.cjs ]; then node tools/test-costguard.cjs; fi
+          if [ -f tools/test-brain.mjs ]; then node tools/test-brain.mjs; fi
           node tools/test-preview-updates.cjs
       - name: Playwright (nur für Tests)
         run: |
