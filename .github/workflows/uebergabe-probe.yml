@@ -52,7 +52,7 @@ jobs:
           done
           rm -f k_alt.txt k_neu.txt
           mv wegwerf.pem probe/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: uebergabe-probe, path: probe/, retention-days: 1 }
 
   probe-empfangen:
@@ -61,7 +61,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: uebergabe-probe, path: probe }
       - name: Fälle A/B (neuer Empfänger) müssen gelingen, Fall C (alter Empfänger + alter Sender) muss „bad decrypt“ zeigen
         run: |
