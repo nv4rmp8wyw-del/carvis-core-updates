@@ -319,8 +319,9 @@ jobs:
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/stable" | Out-Null
           Copy-Item src-tauri/target/release/bundle/nsis/*-setup.exe "$env:RUNNER_TEMP/stable/"
           $v = (Select-String -Path js/version.js -Pattern "VERSION = '([^']+)'").Matches[0].Groups[1].Value
-          # Sichtbare Produktversion wie displayVersion() in js/version.js (D-051): 4.1.0 -> v1.1, 4.1.2 -> v1.1.2
-          $p = $v.Split('.'); $m = [int]$p[0]; $pv = if ($m -ge 4) { "v$($m - 3).$($p[1])" + $(if ([int]$p[2]) { ".$($p[2])" } else { '' }) } else { $v }
+          # Sichtbare Produktversion wie displayVersion() in js/version.js (D-051): 1.9.0 -> v1.9, 1.9.2 -> v1.9.2;
+          # alte Builds 4.x (bis v1.9-Test 1306) zählen als 1.x (4.6.0 -> v1.6)
+          $p = $v.Split('.'); $m = [int]$p[0]; $ma = if ($m -ge 4) { $m - 3 } else { $m }; $pv = "v$ma.$($p[1])" + $(if ([int]$p[2]) { ".$($p[2])" } else { '' })
           # Testnummer = Laufnummer (wie im Tag v<Version>-test.<Lauf>): App, Installer, Agent und Oberfläche kennen ihren Testbuild,
           # damit das Update-Center der Testversion neuere Testbuilds erkennt
           python tools/stamp-build.py ${{ github.run_number }}
@@ -469,7 +470,7 @@ jobs:
           (cd out && sha256sum -c ../sums.chk)
           inst=$(ls out | grep -E '_x64-setup\.exe$')
           v=$(echo "$inst" | sed -E 's/^CARVIS-CORE_([0-9]+\.[0-9]+\.[0-9]+)-test\.[0-9]+_x64-setup\.exe$/\1/')
-          IFS=. read -r m mi pa <<< "$v"; pv=$([ "$m" -ge 4 ] && echo "v$((m-3)).${mi}$([ "$pa" != 0 ] && echo ".$pa")" || echo "$v")
+          IFS=. read -r m mi pa <<< "$v"; [ "$m" -ge 4 ] && m=$((m-3)); pt=""; if [ "${pa:-0}" != 0 ]; then pt=".$pa"; fi; pv="v${m}.${mi}${pt}"
           echo "v=$v" >> "$GITHUB_OUTPUT"; echo "pv=$pv" >> "$GITHUB_OUTPUT"
       - name: Privates Pre-Release anlegen (erst Entwurf, nach vollständigem Hochladen sichtbar)
         env:
@@ -573,10 +574,11 @@ jobs:
           f=$(grep -v '^#' .github/release-freigabe.txt 2>/dev/null | tr -d '[:space:]' || true)
           frei=nein
           [ "$f" = "$v" ] && frei=ja || echo "::warning::$v ist nicht freigegeben (.github/release-freigabe.txt: '${f:-leer}') – nichts veröffentlicht."
-          # Produktversion für den Release-Titel (D-046): Build 4.x.y = CARVIS CORE v1.x.y
+          # Produktversion für den Release-Titel: seit v1.9 (G-14) ist die Build-Version = Produktversion (1.9.0 = v1.9);
+          # alte Builds 4.x.y zählen als v1.x.y
           # Ohne „$( … && echo )“: bei x.y.0 liefert so eine Ersetzung Code 1 und bash -e bricht still ab (Lauf 43990489164).
           IFS=. read -r m mi pa <<< "$v"; pt=""; if [ "${pa:-0}" != 0 ]; then pt=".$pa"; fi
-          if [ "$m" -ge 4 ]; then label="CARVIS CORE v$((m-3)).${mi}${pt}"; else label="CARVIS CORE $v"; fi
+          if [ "$m" -ge 4 ]; then m=$((m-3)); fi; label="CARVIS CORE v${m}.${mi}${pt}"
           echo "version=$v" >> "$GITHUB_OUTPUT"; echo "frei=$frei" >> "$GITHUB_OUTPUT"; echo "label=$label" >> "$GITHUB_OUTPUT"
           [ "$frei" = ja ] || exit 0
           # Grill M3: Ein älterer Lauf darf einen neueren Stand nie überschreiben
